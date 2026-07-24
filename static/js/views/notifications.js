@@ -3,13 +3,14 @@
  */
 Views.notifications = {
     channels: [],
+    devices: [],
 
     async render(container) {
         container.innerHTML = `
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:10px">
                 <div>
                     <h2 style="font-size:1.1rem;color:var(--text-heading);margin-bottom:4px">通知渠道管理</h2>
-                    <p style="font-size:0.8rem;color:var(--text-muted)">配置接收短信、来电及设备状态变更通知的第三方推送服务</p>
+                    <p style="font-size:0.8rem;color:var(--text-muted)">配置接收短信、来电及设备状态变更通知的第三方推送服务与目标设备绑定</p>
                 </div>
                 <button class="btn btn-primary" onclick="Views.notifications.openAddModal()">➕ 添加通知渠道</button>
             </div>
@@ -23,8 +24,13 @@ Views.notifications = {
 
     async refresh() {
         try {
-            const res = await App.api('/notifications/channels');
-            this.channels = res.channels || [];
+            const [resChannels, resDevices] = await Promise.all([
+                App.api('/notifications/channels'),
+                App.api('/devices').catch(() => ({ devices: [] }))
+            ]);
+
+            this.channels = resChannels.channels || [];
+            this.devices = resDevices.devices || [];
             const grid = document.getElementById('channels-grid');
 
             if (this.channels.length === 0) {
@@ -45,47 +51,73 @@ Views.notifications = {
                 webhook: '🌐 自定义 Webhook'
             };
 
-            grid.innerHTML = this.channels.map(c => `
-                <div class="device-card">
-                    <div class="device-card-header">
-                        <div class="device-name" style="display:flex;align-items:center;gap:8px">
-                            <span>${typeIcons[c.type] || '🔔 ' + c.type}</span>
-                            <span style="font-size:0.9rem;font-weight:600;color:var(--text-primary)">- ${c.name}</span>
+            grid.innerHTML = this.channels.map(c => {
+                const boundDevs = c.devices || ['*'];
+                const isAllDevs = boundDevs.includes('*');
+                let devLabel = '所有设备';
+                if (!isAllDevs) {
+                    devLabel = boundDevs.map(imei => {
+                        const d = this.devices.find(x => x.imei === imei);
+                        return d ? (d.phone_number || d.name || imei.slice(-6)) : imei.slice(-6);
+                    }).join(', ');
+                }
+
+                return `
+                    <div class="device-card">
+                        <div class="device-card-header">
+                            <div class="device-name" style="display:flex;align-items:center;gap:8px">
+                                <span>${typeIcons[c.type] || '🔔 ' + c.type}</span>
+                                <span style="font-size:0.9rem;font-weight:600;color:var(--text-primary)">- ${c.name}</span>
+                            </div>
+                            <span class="tag tag-${c.enabled ? 'green' : 'red'}">${c.enabled ? '已启用' : '已禁用'}</span>
                         </div>
-                        <span class="tag tag-${c.enabled ? 'green' : 'red'}">${c.enabled ? '已启用' : '已禁用'}</span>
-                    </div>
-                    <div class="device-meta" style="margin-top:12px">
-                        <div class="device-meta-item">
-                            <span class="device-meta-label">触发事件</span>
-                            <span class="device-meta-value">
-                                ${(c.events || []).map(e => `<span class="tag tag-blue" style="font-size:0.7rem;margin-right:2px">${e === 'sms' ? '📩 短信' : e === 'call' ? '📞 来电' : e === 'online' ? '🟢 上线' : e === 'offline' ? '🔴 掉线' : e}</span>`).join('')}
-                            </span>
+                        <div class="device-meta" style="margin-top:12px">
+                            <div class="device-meta-item">
+                                <span class="device-meta-label">绑定设备</span>
+                                <span class="device-meta-value">
+                                    <span class="tag tag-purple" style="font-size:0.75rem">${devLabel}</span>
+                                </span>
+                            </div>
+                            <div class="device-meta-item">
+                                <span class="device-meta-label">触发事件</span>
+                                <span class="device-meta-value">
+                                    ${(c.events || []).map(e => `<span class="tag tag-blue" style="font-size:0.7rem;margin-right:2px">${e === 'sms' ? '📩 短信' : e === 'call' ? '📞 来电' : e === 'online' ? '🟢 上线' : e === 'offline' ? '🔴 掉线' : e}</span>`).join('')}
+                                </span>
+                            </div>
+                            <div class="device-meta-item" style="grid-column:1/-1">
+                                <span class="device-meta-label">配置信息</span>
+                                <span class="device-meta-value" style="font-family:'JetBrains Mono',monospace;font-size:0.75rem;word-break:break-all;color:var(--text-muted)">
+                                    ${c.type === 'telegram' ? `ChatID: ${c.config.chat_id || '-'}` : (c.config.webhook_url ? (c.config.webhook_url.substring(0, 45) + '...') : '-')}
+                                </span>
+                            </div>
                         </div>
-                        <div class="device-meta-item" style="grid-column:1/-1">
-                            <span class="device-meta-label">配置信息</span>
-                            <span class="device-meta-value" style="font-family:'JetBrains Mono',monospace;font-size:0.75rem;word-break:break-all;color:var(--text-muted)">
-                                ${c.type === 'telegram' ? `ChatID: ${c.config.chat_id || '-'}` : (c.config.webhook_url ? (c.config.webhook_url.substring(0, 45) + '...') : '-')}
-                            </span>
+                        <div style="display:flex;gap:8px;margin-top:14px;padding-top:10px;border-top:1px solid var(--border-color)">
+                            <button class="btn btn-sm" style="flex:1" onclick="Views.notifications.testChannel('${c.type}', '${encodeURIComponent(JSON.stringify(c.config))}')">🧪 测试</button>
+                            <button class="btn btn-sm" onclick="Views.notifications.openEditModal(${c.id})">✏️ 编辑</button>
+                            <button class="btn btn-sm btn-danger" onclick="Views.notifications.deleteChannel(${c.id})">🗑️</button>
                         </div>
                     </div>
-                    <div style="display:flex;gap:8px;margin-top:14px;padding-top:10px;border-top:1px solid var(--border-color)">
-                        <button class="btn btn-sm" style="flex:1" onclick="Views.notifications.testChannel('${c.type}', '${encodeURIComponent(JSON.stringify(c.config))}')">🧪 测试</button>
-                        <button class="btn btn-sm" onclick="Views.notifications.openEditModal(${c.id})">✏️ 编辑</button>
-                        <button class="btn btn-sm btn-danger" onclick="Views.notifications.deleteChannel(${c.id})">🗑️</button>
-                    </div>
-                </div>
-            `).join('');
+                `;
+            }).join('');
 
         } catch (err) {
             console.error('加载通知渠道失败:', err);
         }
     },
 
-    openAddModal() {
+    async openAddModal() {
+        if (this.devices.length === 0) {
+            const res = await App.api('/devices').catch(() => ({ devices: [] }));
+            this.devices = res.devices || [];
+        }
         this.renderFormModal('添加通知渠道');
     },
 
-    openEditModal(id) {
+    async openEditModal(id) {
+        if (this.devices.length === 0) {
+            const res = await App.api('/devices').catch(() => ({ devices: [] }));
+            this.devices = res.devices || [];
+        }
         const c = this.channels.find(x => x.id === id);
         if (!c) return;
         this.renderFormModal('编辑通知渠道', c);
@@ -96,6 +128,8 @@ Views.notifications = {
         const type = c ? c.type : 'wechat';
         const config = c ? c.config : {};
         const events = c ? (c.events || []) : ['sms', 'call', 'online', 'offline'];
+        const boundDevices = c ? (c.devices || ['*']) : ['*'];
+        const isAllDevs = boundDevices.includes('*');
         const enabled = c ? c.enabled : true;
 
         const bodyHtml = `
@@ -132,6 +166,24 @@ Views.notifications = {
             </div>
 
             <div class="form-group">
+                <label class="form-label">绑定目标设备选择</label>
+                <div style="padding:10px;background:var(--bg-tertiary);border-radius:6px;font-size:0.85rem">
+                    <label style="display:flex;align-items:center;gap:6px;margin-bottom:8px;font-weight:600">
+                        <input type="checkbox" id="dev-all" ${isAllDevs ? 'checked' : ''} onchange="Views.notifications.onToggleAllDevs(this.checked)">
+                        🌐 全部设备 (广播所有设备的通知)
+                    </label>
+                    <div id="dev-list-container" style="${isAllDevs ? 'display:none;' : ''}display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px">
+                        ${this.devices.length === 0 ? '<div style="color:var(--text-muted)">暂无已注册设备</div>' : this.devices.map(d => `
+                            <label style="display:flex;align-items:center;gap:4px">
+                                <input type="checkbox" class="dev-item" value="${d.imei}" ${boundDevices.includes(d.imei) ? 'checked' : ''}>
+                                ${d.name || d.phone_number || d.imei}
+                            </label>
+                        `).join('')}
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-group">
                 <label class="form-label">触发事件过滤</label>
                 <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:0.85rem">
                     <label style="display:flex;align-items:center;gap:4px">
@@ -162,6 +214,13 @@ Views.notifications = {
         `;
 
         App.openModal(title, bodyHtml, footerHtml);
+    },
+
+    onToggleAllDevs(isAllChecked) {
+        const container = document.getElementById('dev-list-container');
+        if (container) {
+            container.style.display = isAllChecked ? 'none' : 'grid';
+        }
     },
 
     onTypeChange(val) {
@@ -210,17 +269,30 @@ Views.notifications = {
         if (document.getElementById('ev-online').checked) events.push('online');
         if (document.getElementById('ev-offline').checked) events.push('offline');
 
+        const devices = [];
+        const isAllDevs = document.getElementById('dev-all').checked;
+        if (isAllDevs) {
+            devices.push('*');
+        } else {
+            document.querySelectorAll('.dev-item:checked').forEach(el => {
+                devices.push(el.value);
+            });
+            if (devices.length === 0) {
+                devices.push('*'); // 默认如果没有选，降级为全部
+            }
+        }
+
         try {
             if (id) {
                 await App.api(`/notifications/channels/${id}`, {
                     method: 'PUT',
-                    body: JSON.stringify({ name, type, config, events, enabled }),
+                    body: JSON.stringify({ name, type, config, events, devices, enabled }),
                 });
                 App.showToast('info', '✅ 通知渠道已更新', '');
             } else {
                 await App.api('/notifications/channels', {
                     method: 'POST',
-                    body: JSON.stringify({ name, type, config, events, enabled }),
+                    body: JSON.stringify({ name, type, config, events, devices, enabled }),
                 });
                 App.showToast('info', '✅ 新增通知渠道成功', '');
             }

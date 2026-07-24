@@ -18,6 +18,7 @@ class ChannelCreate(BaseModel):
     type: str  # 'wechat', 'feishu', 'telegram', 'dingtalk', 'webhook'
     config: dict
     events: List[str] = ["sms", "call", "online", "offline"]
+    devices: List[str] = ["*"]
     enabled: bool = True
 
 
@@ -26,6 +27,7 @@ class ChannelUpdate(BaseModel):
     type: Optional[str] = None
     config: Optional[dict] = None
     events: Optional[List[str]] = None
+    devices: Optional[List[str]] = None
     enabled: Optional[bool] = None
 
 
@@ -55,6 +57,10 @@ async def list_channels():
             item["events"] = json.loads(item["events"])
         except Exception:
             item["events"] = ["sms", "call", "online", "offline"]
+        try:
+            item["devices"] = json.loads(item.get("devices", '["*"]'))
+        except Exception:
+            item["devices"] = ["*"]
         item["enabled"] = bool(item["enabled"])
         result.append(item)
     return {"channels": result}
@@ -68,10 +74,11 @@ async def create_channel(body: ChannelCreate):
     db = await get_db()
     config_json = json.dumps(body.config, ensure_ascii=False)
     events_json = json.dumps(body.events, ensure_ascii=False)
+    devices_json = json.dumps(body.devices, ensure_ascii=False)
     cursor = await db.execute(
-        """INSERT INTO notification_channels (name, type, config, events, enabled)
-           VALUES (?, ?, ?, ?, ?)""",
-        (body.name, body.type, config_json, events_json, 1 if body.enabled else 0),
+        """INSERT INTO notification_channels (name, type, config, events, devices, enabled)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (body.name, body.type, config_json, events_json, devices_json, 1 if body.enabled else 0),
     )
     await db.commit()
     return {"ok": True, "id": cursor.lastrowid}
@@ -94,13 +101,14 @@ async def update_channel(channel_id: int, body: ChannelUpdate):
     ch_type = body.type if body.type is not None else row["type"]
     config_json = json.dumps(body.config, ensure_ascii=False) if body.config is not None else row["config"]
     events_json = json.dumps(body.events, ensure_ascii=False) if body.events is not None else row["events"]
+    devices_json = json.dumps(body.devices, ensure_ascii=False) if body.devices is not None else row.get("devices", '["*"]')
     enabled = (1 if body.enabled else 0) if body.enabled is not None else row["enabled"]
 
     await db.execute(
         """UPDATE notification_channels
-           SET name = ?, type = ?, config = ?, events = ?, enabled = ?
+           SET name = ?, type = ?, config = ?, events = ?, devices = ?, enabled = ?
            WHERE id = ?""",
-        (name, ch_type, config_json, events_json, enabled, channel_id),
+        (name, ch_type, config_json, events_json, devices_json, enabled, channel_id),
     )
     await db.commit()
     return {"ok": True}

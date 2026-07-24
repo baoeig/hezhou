@@ -39,6 +39,7 @@ async def send_event_notification(event_type: str, title: str, text_content: str
         channel_type = row["type"]
         config_str = row["config"]
         events_str = row["events"]
+        devices_str = row["devices"] if "devices" in row.keys() else '["*"]'
 
         try:
             enabled_events = json.loads(events_str) if events_str else []
@@ -47,6 +48,16 @@ async def send_event_notification(event_type: str, title: str, text_content: str
 
         # 事件过滤
         if event_type not in enabled_events and "*" not in enabled_events:
+            continue
+
+        try:
+            target_devices = json.loads(devices_str) if devices_str else ["*"]
+        except Exception:
+            target_devices = ["*"]
+
+        # 设备过滤
+        event_imei = extra.get("imei", "")
+        if "*" not in target_devices and event_imei and event_imei not in target_devices:
             continue
 
         try:

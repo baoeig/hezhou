@@ -44,6 +44,10 @@ async def init_db():
         await db.execute("ALTER TABLE devices ADD COLUMN vowifi_status TEXT DEFAULT 'disabled'")
     except Exception:
         pass
+    try:
+        await db.execute("ALTER TABLE notification_channels ADD COLUMN devices TEXT NOT NULL DEFAULT '[\"*\"]'")
+    except Exception:
+        pass
     await db.commit()
 
 

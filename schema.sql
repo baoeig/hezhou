@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS notification_channels (
     type        TEXT NOT NULL,
     config      TEXT NOT NULL,
     events      TEXT NOT NULL DEFAULT '["sms","call","online","offline"]',
+    devices     TEXT NOT NULL DEFAULT '["*"]',
     enabled     INTEGER DEFAULT 1,
     created_at  DATETIME DEFAULT CURRENT_TIMESTAMP
 );
