@@ -6,7 +6,7 @@ After=network.target
 Type=simple
 User=root
 WorkingDirectory=/opt/modemhub
-ExecStart=/usr/bin/python3 /opt/modemhub/app.py
+ExecStart=/opt/modemhub/.venv/bin/python /opt/modemhub/app.py
 Restart=always
 RestartSec=5
 Environment=LOG_LEVEL=INFO
