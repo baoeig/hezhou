@@ -34,6 +34,8 @@ class ChannelUpdate(BaseModel):
 class TestChannelReq(BaseModel):
     type: str
     config: dict
+    test_type: str = "test"
+    message: str = ""
 
 
 # ------------------------------------------------------------------
@@ -132,7 +134,29 @@ async def delete_channel(channel_id: int):
 # ------------------------------------------------------------------
 @router.post("/test")
 async def test_notification(body: TestChannelReq):
-    ok, msg = await notifier.test_channel(body.type, body.config)
+    ok, msg = await notifier.test_channel(body.type, body.config, test_type=body.test_type, message=body.message)
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    return {"ok": True, "message": msg}
+
+
+# ------------------------------------------------------------------
+# POST /api/notifications/channels/{id}/test — 测试保存的渠道
+# ------------------------------------------------------------------
+@router.post("/channels/{channel_id}/test")
+async def test_saved_channel(channel_id: int, test_type: str = "test"):
+    db = await get_db()
+    cursor = await db.execute(
+        "SELECT * FROM notification_channels WHERE id = ?", (channel_id,)
+    )
+    row = await cursor.fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="通知渠道不存在")
+    try:
+        cfg = json.loads(row["config"])
+    except Exception:
+        cfg = {}
+    ok, msg = await notifier.test_channel(row["type"], cfg, test_type=test_type)
     if not ok:
         raise HTTPException(status_code=400, detail=msg)
     return {"ok": True, "message": msg}

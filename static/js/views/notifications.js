@@ -92,7 +92,7 @@ Views.notifications = {
                             </div>
                         </div>
                         <div style="display:flex;gap:8px;margin-top:14px;padding-top:10px;border-top:1px solid var(--border-color)">
-                            <button class="btn btn-sm" style="flex:1" onclick="Views.notifications.testChannel('${c.type}', '${encodeURIComponent(JSON.stringify(c.config))}')">🧪 测试</button>
+                            <button class="btn btn-sm" style="flex:1" onclick="Views.notifications.openTestModal(${c.id})">🧪 测试通知</button>
                             <button class="btn btn-sm" onclick="Views.notifications.openEditModal(${c.id})">✏️ 编辑</button>
                             <button class="btn btn-sm btn-danger" onclick="Views.notifications.deleteChannel(${c.id})">🗑️</button>
                         </div>
@@ -209,6 +209,7 @@ Views.notifications = {
         `;
 
         const footerHtml = `
+            <button class="btn btn-sm" onclick="Views.notifications.testFormConfig()">🧪 测试当前配置</button>
             <button class="btn btn-sm" onclick="App.closeModal()">取消</button>
             <button class="btn btn-primary btn-sm" onclick="Views.notifications.saveChannel(${isEdit ? c.id : 'null'})">保存</button>
         `;
@@ -232,6 +233,87 @@ Views.notifications = {
         } else {
             whContainer.style.display = '';
             tgContainer.style.display = 'none';
+        }
+    },
+
+    async testFormConfig() {
+        const type = document.getElementById('ch-type').value;
+        let config = {};
+        if (type === 'telegram') {
+            const token = document.getElementById('cfg-tg-token').value.trim();
+            const chatId = document.getElementById('cfg-tg-chat').value.trim();
+            if (!token || !chatId) {
+                App.showToast('error', '测试失败', '请填写 Telegram Bot Token 和 Chat ID');
+                return;
+            }
+            config = { bot_token: token, chat_id: chatId };
+        } else {
+            const webhookUrl = document.getElementById('cfg-webhook').value.trim();
+            if (!webhookUrl) {
+                App.showToast('error', '测试失败', '请填写 Webhook URL');
+                return;
+            }
+            config = { webhook_url: webhookUrl };
+        }
+
+        try {
+            App.showToast('info', '正在发送测试通知...', '');
+            const res = await App.api('/notifications/test', {
+                method: 'POST',
+                body: JSON.stringify({ type, config, test_type: 'test' }),
+            });
+            App.showToast('info', '✅ 测试成功！通知已送达', res.message || '');
+        } catch (err) {
+            App.showToast('error', '测试失败', err.message);
+        }
+    },
+
+    openTestModal(channelId) {
+        const c = this.channels.find(x => x.id === channelId);
+        if (!c) return;
+
+        const bodyHtml = `
+            <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:14px">请选择要模拟测试的通知事件类型：</p>
+            <div class="form-group">
+                <label class="form-label">测试类型</label>
+                <select class="form-select" id="test-type-select">
+                    <option value="test">🧪 基础联通性测试消息</option>
+                    <option value="sms">📩 模拟接收短信通知</option>
+                    <option value="call">📞 模拟 VoLTE 来电通知</option>
+                    <option value="online">🟢 模拟设备上线通知</option>
+                    <option value="offline">🔴 模拟设备掉线通知</option>
+                </select>
+            </div>
+            <div class="form-group" style="margin:0">
+                <label class="form-label">自定义测试消息 (可选)</label>
+                <input class="form-input" id="test-custom-msg" placeholder="输入自定义测试消息文本...">
+            </div>
+        `;
+
+        const footerHtml = `
+            <button class="btn btn-sm" onclick="App.closeModal()">取消</button>
+            <button class="btn btn-primary btn-sm" onclick="Views.notifications.runChannelTest(${channelId})">🚀 发送测试通知</button>
+        `;
+
+        App.openModal(`发送测试通知 — ${c.name}`, bodyHtml, footerHtml);
+    },
+
+    async runChannelTest(channelId) {
+        const testType = document.getElementById('test-type-select').value;
+        const customMsg = document.getElementById('test-custom-msg').value.trim();
+        const c = this.channels.find(x => x.id === channelId);
+        if (!c) return;
+
+        try {
+            App.showToast('info', '正在发送测试通知...', '');
+            const res = await App.api('/notifications/test', {
+                method: 'POST',
+                body: JSON.stringify({ type: c.type, config: c.config, test_type: testType, message: customMsg }),
+            });
+            App.showToast('info', '✅ 测试成功！通知已发送', res.message || '');
+            App.closeModal();
+        } catch (err) {
+            App.showToast('error', '测试通知失败', err.message);
         }
     },
 
@@ -300,20 +382,6 @@ Views.notifications = {
             this.refresh();
         } catch (err) {
             App.showToast('error', '保存失败', err.message);
-        }
-    },
-
-    async testChannel(type, configEncoded) {
-        try {
-            const config = JSON.parse(decodeURIComponent(configEncoded));
-            App.showToast('info', '正在发送测试通知...', '');
-            const res = await App.api('/notifications/test', {
-                method: 'POST',
-                body: JSON.stringify({ type, config }),
-            });
-            App.showToast('info', '✅ 测试通知成功', res.message || '');
-        } catch (err) {
-            App.showToast('error', '测试通知失败', err.message);
         }
     },
 

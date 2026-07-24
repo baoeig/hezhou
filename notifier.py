@@ -73,17 +73,28 @@ async def send_event_notification(event_type: str, title: str, text_content: str
             logger.error(f"❌ 通知发送失败 [{channel_name} / {channel_type}]: {e}")
 
 
-async def test_channel(channel_type: str, config: dict) -> tuple[bool, str]:
-    """测试单个通知渠道"""
-    title = "🧪 ModemHub 通知测试"
-    text_content = "这是一条来自 ModemHub 统一蜂窝模组管理后台的测试通知消息。"
+async def test_channel(channel_type: str, config: dict, test_type: str = "test", message: str = "") -> tuple[bool, str]:
+    """测试单个通知渠道 (支持按 sms/call/online/test 模拟)"""
+    title_map = {
+        "sms": "📩 模拟接收新短信测试",
+        "call": "📞 模拟 VoLTE 来电测试",
+        "online": "🟢 模拟设备上线通知测试",
+        "offline": "🔴 模拟设备掉线通知测试",
+        "test": "🧪 ModemHub 通知功能测试"
+    }
+    title = title_map.get(test_type, "🧪 ModemHub 通知测试")
+    text_content = message or "这是一条来自 ModemHub 统一蜂窝模组管理后台的联通性测试通知消息。"
     extra = {
-        "device_phone": "13800000000",
+        "device_phone": "13800008888",
+        "device_name": "测试蜂窝模组",
         "sender": "10086",
-        "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        "phone": "10086",
+        "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "imei": "864500000000000",
+        "port": "/dev/ttyUSB0"
     }
     try:
-        await _dispatch_single(channel_type, config, "test", title, text_content, extra)
+        await _dispatch_single(channel_type, config, test_type, title, text_content, extra)
         return True, "测试通知发送成功！"
     except Exception as e:
         return False, f"发送失败: {str(e)}"
