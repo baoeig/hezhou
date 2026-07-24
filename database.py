@@ -48,6 +48,10 @@ async def init_db():
         await db.execute("ALTER TABLE notification_channels ADD COLUMN devices TEXT NOT NULL DEFAULT '[\"*\"]'")
     except Exception:
         pass
+    try:
+        await db.execute("ALTER TABLE notification_channels ADD COLUMN msg_type TEXT NOT NULL DEFAULT 'card'")
+    except Exception:
+        pass
     await db.commit()
 
 

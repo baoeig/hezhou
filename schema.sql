@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS notification_channels (
     name        TEXT NOT NULL,
     type        TEXT NOT NULL,
     config      TEXT NOT NULL,
+    msg_type    TEXT NOT NULL DEFAULT 'card',
     events      TEXT NOT NULL DEFAULT '["sms","call","online","offline"]',
     devices     TEXT NOT NULL DEFAULT '["*"]',
     enabled     INTEGER DEFAULT 1,

@@ -10,7 +10,7 @@ Views.notifications = {
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:10px">
                 <div>
                     <h2 style="font-size:1.1rem;color:var(--text-heading);margin-bottom:4px">通知渠道管理</h2>
-                    <p style="font-size:0.8rem;color:var(--text-muted)">配置接收短信、来电及设备状态变更通知的第三方推送服务与目标设备绑定</p>
+                    <p style="font-size:0.8rem;color:var(--text-muted)">配置接收短信、来电及设备状态变更通知的第三方推送服务、卡片/纯文本消息格式及目标设备绑定</p>
                 </div>
                 <button class="btn btn-primary" onclick="Views.notifications.openAddModal()">➕ 添加通知渠道</button>
             </div>
@@ -51,6 +51,12 @@ Views.notifications = {
                 webhook: '🌐 自定义 Webhook'
             };
 
+            const msgTypeLabels = {
+                card: '🎴 富文本卡片',
+                text: '📝 纯文本消息',
+                markdown: '🏷️ Markdown'
+            };
+
             grid.innerHTML = this.channels.map(c => {
                 const boundDevs = c.devices || ['*'];
                 const isAllDevs = boundDevs.includes('*');
@@ -61,6 +67,8 @@ Views.notifications = {
                         return d ? (d.phone_number || d.name || imei.slice(-6)) : imei.slice(-6);
                     }).join(', ');
                 }
+
+                const msgTypeStr = c.msg_type || (c.config ? c.config.msg_type : 'card') || 'card';
 
                 return `
                     <div class="device-card">
@@ -73,12 +81,18 @@ Views.notifications = {
                         </div>
                         <div class="device-meta" style="margin-top:12px">
                             <div class="device-meta-item">
+                                <span class="device-meta-label">消息格式</span>
+                                <span class="device-meta-value">
+                                    <span class="tag tag-orange" style="font-size:0.75rem">${msgTypeLabels[msgTypeStr] || msgTypeStr}</span>
+                                </span>
+                            </div>
+                            <div class="device-meta-item">
                                 <span class="device-meta-label">绑定设备</span>
                                 <span class="device-meta-value">
                                     <span class="tag tag-purple" style="font-size:0.75rem">${devLabel}</span>
                                 </span>
                             </div>
-                            <div class="device-meta-item">
+                            <div class="device-meta-item" style="grid-column:1/-1">
                                 <span class="device-meta-label">触发事件</span>
                                 <span class="device-meta-value">
                                     ${(c.events || []).map(e => `<span class="tag tag-blue" style="font-size:0.7rem;margin-right:2px">${e === 'sms' ? '📩 短信' : e === 'call' ? '📞 来电' : e === 'online' ? '🟢 上线' : e === 'offline' ? '🔴 掉线' : e}</span>`).join('')}
@@ -126,6 +140,7 @@ Views.notifications = {
     renderFormModal(title, c = null) {
         const isEdit = !!c;
         const type = c ? c.type : 'wechat';
+        const msgType = c ? (c.msg_type || (c.config ? c.config.msg_type : 'card')) : 'card';
         const config = c ? c.config : {};
         const events = c ? (c.events || []) : ['sms', 'call', 'online', 'offline'];
         const boundDevices = c ? (c.devices || ['*']) : ['*'];
@@ -146,6 +161,15 @@ Views.notifications = {
                     <option value="telegram" ${type === 'telegram' ? 'selected' : ''}>Telegram Bot (Bot Token + Chat ID)</option>
                     <option value="dingtalk" ${type === 'dingtalk' ? 'selected' : ''}>钉钉群机器人 (Webhook)</option>
                     <option value="webhook" ${type === 'webhook' ? 'selected' : ''}>自定义 HTTP Webhook</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">消息格式 / 消息类型</label>
+                <select class="form-select" id="ch-msg-type">
+                    <option value="card" ${msgType === 'card' ? 'selected' : ''}>🎴 交互卡片 / 富文本模式 (包含颜色/排版/格式化时间)</option>
+                    <option value="text" ${msgType === 'text' ? 'selected' : ''}>📝 纯文本模式 (无 Markdown 语法，干净整洁)</option>
+                    <option value="markdown" ${msgType === 'markdown' ? 'selected' : ''}>🏷️ 标准 Markdown 格式</option>
                 </select>
             </div>
 
@@ -238,7 +262,8 @@ Views.notifications = {
 
     async testFormConfig() {
         const type = document.getElementById('ch-type').value;
-        let config = {};
+        const msgType = document.getElementById('ch-msg-type').value;
+        let config = { msg_type: msgType };
         if (type === 'telegram') {
             const token = document.getElementById('cfg-tg-token').value.trim();
             const chatId = document.getElementById('cfg-tg-chat').value.trim();
@@ -246,14 +271,15 @@ Views.notifications = {
                 App.showToast('error', '测试失败', '请填写 Telegram Bot Token 和 Chat ID');
                 return;
             }
-            config = { bot_token: token, chat_id: chatId };
+            config.bot_token = token;
+            config.chat_id = chatId;
         } else {
             const webhookUrl = document.getElementById('cfg-webhook').value.trim();
             if (!webhookUrl) {
                 App.showToast('error', '测试失败', '请填写 Webhook URL');
                 return;
             }
-            config = { webhook_url: webhookUrl };
+            config.webhook_url = webhookUrl;
         }
 
         try {
@@ -304,11 +330,13 @@ Views.notifications = {
         const c = this.channels.find(x => x.id === channelId);
         if (!c) return;
 
+        const config = Object.assign({}, c.config, { msg_type: c.msg_type || 'card' });
+
         try {
             App.showToast('info', '正在发送测试通知...', '');
             const res = await App.api('/notifications/test', {
                 method: 'POST',
-                body: JSON.stringify({ type: c.type, config: c.config, test_type: testType, message: customMsg }),
+                body: JSON.stringify({ type: c.type, config, test_type: testType, message: customMsg }),
             });
             App.showToast('info', '✅ 测试成功！通知已发送', res.message || '');
             App.closeModal();
@@ -320,6 +348,7 @@ Views.notifications = {
     async saveChannel(id) {
         const name = document.getElementById('ch-name').value.trim();
         const type = document.getElementById('ch-type').value;
+        const msgType = document.getElementById('ch-msg-type').value;
         const enabled = document.getElementById('ch-enabled').checked;
 
         if (!name) {
@@ -327,7 +356,7 @@ Views.notifications = {
             return;
         }
 
-        let config = {};
+        let config = { msg_type: msgType };
         if (type === 'telegram') {
             const token = document.getElementById('cfg-tg-token').value.trim();
             const chatId = document.getElementById('cfg-tg-chat').value.trim();
@@ -335,14 +364,15 @@ Views.notifications = {
                 App.showToast('error', '保存失败', '请填写 Telegram Bot Token 和 Chat ID');
                 return;
             }
-            config = { bot_token: token, chat_id: chatId };
+            config.bot_token = token;
+            config.chat_id = chatId;
         } else {
             const webhookUrl = document.getElementById('cfg-webhook').value.trim();
             if (!webhookUrl) {
                 App.showToast('error', '保存失败', '请填写 Webhook URL');
                 return;
             }
-            config = { webhook_url: webhookUrl };
+            config.webhook_url = webhookUrl;
         }
 
         const events = [];
@@ -360,7 +390,7 @@ Views.notifications = {
                 devices.push(el.value);
             });
             if (devices.length === 0) {
-                devices.push('*'); // 默认如果没有选，降级为全部
+                devices.push('*');
             }
         }
 
@@ -368,13 +398,13 @@ Views.notifications = {
             if (id) {
                 await App.api(`/notifications/channels/${id}`, {
                     method: 'PUT',
-                    body: JSON.stringify({ name, type, config, events, devices, enabled }),
+                    body: JSON.stringify({ name, type, config, msg_type: msgType, events, devices, enabled }),
                 });
                 App.showToast('info', '✅ 通知渠道已更新', '');
             } else {
                 await App.api('/notifications/channels', {
                     method: 'POST',
-                    body: JSON.stringify({ name, type, config, events, devices, enabled }),
+                    body: JSON.stringify({ name, type, config, msg_type: msgType, events, devices, enabled }),
                 });
                 App.showToast('info', '✅ 新增通知渠道成功', '');
             }
