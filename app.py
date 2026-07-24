@@ -211,7 +211,7 @@ async def _forward_to_wechat(sender: str, content: str, msg_time: str):
 async def lifespan(app: FastAPI):
     # 启动
     logger.info("=" * 50)
-    logger.info("合宙 Air780EPV 管理后台启动中...")
+    logger.info("ModemHub 多设备管理后台启动中...")
     logger.info("=" * 50)
     await init_db()
     serial_manager.set_event_callback(handle_device_event)
@@ -221,14 +221,14 @@ async def lifespan(app: FastAPI):
     # 关闭
     await serial_manager.stop()
     await close_db()
-    logger.info("管理后台已关闭")
+    logger.info("ModemHub 已关闭")
 
 
 # ------------------------------------------------------------------
 # FastAPI 应用
 # ------------------------------------------------------------------
 app = FastAPI(
-    title="合宙 Air780EPV 管理后台",
+    title="ModemHub 多设备管理后台",
     version="1.0.0",
     lifespan=lifespan,
 )

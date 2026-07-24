@@ -8,7 +8,7 @@ import os
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # 数据库
-DATABASE_PATH = os.path.join(BASE_DIR, "data", "hezhou.db")
+DATABASE_PATH = os.path.join(BASE_DIR, "data", "modemhub.db")
 
 # 串口扫描
 SERIAL_SCAN_INTERVAL = 3          # 串口扫描间隔 (秒)
