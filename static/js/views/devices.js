@@ -95,7 +95,7 @@ Views.devices = {
             const res = await App.api('/devices');
             for (const d of (res.devices || [])) {
                 if (d.imei) {
-                    await App.api(`/devices/${d.imei}/refresh`, { method: 'POST' }).catch(() => {});
+                    await App.api(`/devices/${d.imei}/refresh`, { method: 'POST' }).catch(() => { });
                 }
             }
             App.showToast('info', '✅ 已请求全部设备刷新', '');

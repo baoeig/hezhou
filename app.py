@@ -15,8 +15,9 @@ from fastapi.staticfiles import StaticFiles
 import config
 from database import init_db, get_db, close_db
 from serial_manager import serial_manager
-from routers import devices, sms, calls, system, ws
+from routers import devices, sms, calls, system, ws, notifications
 from routers.ws import ws_manager
+import notifier
 
 # 日志配置
 logging.basicConfig(
@@ -92,15 +93,32 @@ async def handle_device_event(event_type: str, data: dict):
         )
         logger.info(f"📨 新短信 [{imei}] (本机:{device_phone}) 来自 {sender}: {content[:50]}")
 
+        # 多渠道通知中心转发
+        await notifier.send_event_notification(
+            "sms",
+            title="📩 收到新短信",
+            text_content=content,
+            extra={
+                "device_phone": device_phone,
+                "device_name": device_name,
+                "sender": sender,
+                "time": sms_time,
+                "imei": imei,
+            },
+        )
+
     elif event_type == "call_inc":
         # 来电
         imei = data.get("_imei", "")
         phone = data.get("number", "")
 
         cursor = await db.execute(
-            "SELECT id FROM devices WHERE imei = ?", (imei,)
+            "SELECT id, phone_number, name FROM devices WHERE imei = ?", (imei,)
         )
         row = await cursor.fetchone()
+        device_phone = row["phone_number"] if row else ""
+        device_name = row["name"] if row else ""
+
         if row:
             await db.execute(
                 """INSERT INTO call_logs
@@ -115,6 +133,21 @@ async def handle_device_event(event_type: str, data: dict):
             {"imei": imei, "phone": phone},
         )
         logger.info(f"📞 来电 [{imei}] 来自 {phone}")
+
+        # 多渠道通知中心转发
+        await notifier.send_event_notification(
+            "call",
+            title="📞 收到 VoLTE 来电",
+            text_content=f"来自号码: {phone}",
+            extra={
+                "device_phone": device_phone,
+                "device_name": device_name,
+                "phone": phone,
+                "sender": phone,
+                "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "imei": imei,
+            },
+        )
 
     elif event_type == "device_identity":
         # 新设备身份上报 → 注册/更新数据库
@@ -189,6 +222,7 @@ async def handle_device_event(event_type: str, data: dict):
 
     elif event_type in ("device_online", "device_offline"):
         imei = data.get("imei", "")
+        port = data.get("port", "")
         new_status = "online" if event_type == "device_online" else "offline"
         if imei:
             await db.execute(
@@ -198,7 +232,13 @@ async def handle_device_event(event_type: str, data: dict):
             await db.commit()
         await ws_manager.broadcast(event_type, data)
         logger.info(
-            f"{'🟢' if new_status == 'online' else '🔴'} 设备 {imei or data.get('port', '')} {new_status}"
+            f"{'🟢' if new_status == 'online' else '🔴'} 设备 {imei or port} {new_status}"
+        )
+        await notifier.send_event_notification(
+            "online" if event_type == "device_online" else "offline",
+            title=f"{'🟢 设备已上线' if event_type == 'device_online' else '🔴 设备已掉线'}",
+            text_content=f"设备 IMEI: {imei or '-'}, 串口: {port or '-'}",
+            extra={"imei": imei, "port": port, "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")},
         )
 
     elif event_type == "status":
@@ -281,6 +321,7 @@ app = FastAPI(
 app.include_router(devices.router)
 app.include_router(sms.router)
 app.include_router(calls.router)
+app.include_router(notifications.router)
 app.include_router(system.router)
 app.include_router(ws.router)
 

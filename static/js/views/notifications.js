@@ -1,0 +1,258 @@
+/**
+ * 通知管理视图
+ */
+Views.notifications = {
+    channels: [],
+
+    async render(container) {
+        container.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:10px">
+                <div>
+                    <h2 style="font-size:1.1rem;color:var(--text-heading);margin-bottom:4px">通知渠道管理</h2>
+                    <p style="font-size:0.8rem;color:var(--text-muted)">配置接收短信、来电及设备状态变更通知的第三方推送服务</p>
+                </div>
+                <button class="btn btn-primary" onclick="Views.notifications.openAddModal()">➕ 添加通知渠道</button>
+            </div>
+
+            <div class="device-grid" id="channels-grid">
+                <div class="empty-state"><p>加载中...</p></div>
+            </div>
+        `;
+        await this.refresh();
+    },
+
+    async refresh() {
+        try {
+            const res = await App.api('/notifications/channels');
+            this.channels = res.channels || [];
+            const grid = document.getElementById('channels-grid');
+
+            if (this.channels.length === 0) {
+                grid.innerHTML = `
+                    <div class="empty-state" style="grid-column:1/-1">
+                        <div class="icon">🔔</div>
+                        <h4>暂无通知渠道</h4>
+                        <p>点击上方按钮配置企业微信、飞书、Telegram 或钉钉通知推送</p>
+                    </div>`;
+                return;
+            }
+
+            const typeIcons = {
+                wechat: '🟢 企业微信',
+                feishu: '💙 飞书',
+                telegram: '✈️ Telegram',
+                dingtalk: '📌 钉钉',
+                webhook: '🌐 自定义 Webhook'
+            };
+
+            grid.innerHTML = this.channels.map(c => `
+                <div class="device-card">
+                    <div class="device-card-header">
+                        <div class="device-name" style="display:flex;align-items:center;gap:8px">
+                            <span>${typeIcons[c.type] || '🔔 ' + c.type}</span>
+                            <span style="font-size:0.9rem;font-weight:600;color:var(--text-primary)">- ${c.name}</span>
+                        </div>
+                        <span class="tag tag-${c.enabled ? 'green' : 'red'}">${c.enabled ? '已启用' : '已禁用'}</span>
+                    </div>
+                    <div class="device-meta" style="margin-top:12px">
+                        <div class="device-meta-item">
+                            <span class="device-meta-label">触发事件</span>
+                            <span class="device-meta-value">
+                                ${(c.events || []).map(e => `<span class="tag tag-blue" style="font-size:0.7rem;margin-right:2px">${e === 'sms' ? '📩 短信' : e === 'call' ? '📞 来电' : e === 'online' ? '🟢 上线' : e === 'offline' ? '🔴 掉线' : e}</span>`).join('')}
+                            </span>
+                        </div>
+                        <div class="device-meta-item" style="grid-column:1/-1">
+                            <span class="device-meta-label">配置信息</span>
+                            <span class="device-meta-value" style="font-family:'JetBrains Mono',monospace;font-size:0.75rem;word-break:break-all;color:var(--text-muted)">
+                                ${c.type === 'telegram' ? `ChatID: ${c.config.chat_id || '-'}` : (c.config.webhook_url ? (c.config.webhook_url.substring(0, 45) + '...') : '-')}
+                            </span>
+                        </div>
+                    </div>
+                    <div style="display:flex;gap:8px;margin-top:14px;padding-top:10px;border-top:1px solid var(--border-color)">
+                        <button class="btn btn-sm" style="flex:1" onclick="Views.notifications.testChannel('${c.type}', '${encodeURIComponent(JSON.stringify(c.config))}')">🧪 测试</button>
+                        <button class="btn btn-sm" onclick="Views.notifications.openEditModal(${c.id})">✏️ 编辑</button>
+                        <button class="btn btn-sm btn-danger" onclick="Views.notifications.deleteChannel(${c.id})">🗑️</button>
+                    </div>
+                </div>
+            `).join('');
+
+        } catch (err) {
+            console.error('加载通知渠道失败:', err);
+        }
+    },
+
+    openAddModal() {
+        this.renderFormModal('添加通知渠道');
+    },
+
+    openEditModal(id) {
+        const c = this.channels.find(x => x.id === id);
+        if (!c) return;
+        this.renderFormModal('编辑通知渠道', c);
+    },
+
+    renderFormModal(title, c = null) {
+        const isEdit = !!c;
+        const type = c ? c.type : 'wechat';
+        const config = c ? c.config : {};
+        const events = c ? (c.events || []) : ['sms', 'call', 'online', 'offline'];
+        const enabled = c ? c.enabled : true;
+
+        const bodyHtml = `
+            <div class="form-group">
+                <label class="form-label">渠道名称</label>
+                <input class="form-input" id="ch-name" value="${c ? c.name : ''}" placeholder="例如: 运维群接收机器人">
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">渠道类型</label>
+                <select class="form-select" id="ch-type" onchange="Views.notifications.onTypeChange(this.value)">
+                    <option value="wechat" ${type === 'wechat' ? 'selected' : ''}>企业微信群机器人 (Webhook)</option>
+                    <option value="feishu" ${type === 'feishu' ? 'selected' : ''}>飞书群机器人 (Webhook)</option>
+                    <option value="telegram" ${type === 'telegram' ? 'selected' : ''}>Telegram Bot (Bot Token + Chat ID)</option>
+                    <option value="dingtalk" ${type === 'dingtalk' ? 'selected' : ''}>钉钉群机器人 (Webhook)</option>
+                    <option value="webhook" ${type === 'webhook' ? 'selected' : ''}>自定义 HTTP Webhook</option>
+                </select>
+            </div>
+
+            <div id="cfg-webhook-container" class="form-group" style="${type === 'telegram' ? 'display:none' : ''}">
+                <label class="form-label">Webhook URL</label>
+                <input class="form-input" id="cfg-webhook" value="${config.webhook_url || ''}" placeholder="https://...">
+            </div>
+
+            <div id="cfg-telegram-container" style="${type !== 'telegram' ? 'display:none' : ''}">
+                <div class="form-group">
+                    <label class="form-label">Telegram Bot Token</label>
+                    <input class="form-input" id="cfg-tg-token" value="${config.bot_token || ''}" placeholder="123456789:ABCdefGHI...">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Telegram Chat ID</label>
+                    <input class="form-input" id="cfg-tg-chat" value="${config.chat_id || ''}" placeholder="-100123456789">
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">触发事件过滤</label>
+                <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:0.85rem">
+                    <label style="display:flex;align-items:center;gap:4px">
+                        <input type="checkbox" id="ev-sms" ${events.includes('sms') ? 'checked' : ''}> 📩 接收新短信
+                    </label>
+                    <label style="display:flex;align-items:center;gap:4px">
+                        <input type="checkbox" id="ev-call" ${events.includes('call') ? 'checked' : ''}> 📞 VoLTE 来电
+                    </label>
+                    <label style="display:flex;align-items:center;gap:4px">
+                        <input type="checkbox" id="ev-online" ${events.includes('online') ? 'checked' : ''}> 🟢 设备上线
+                    </label>
+                    <label style="display:flex;align-items:center;gap:4px">
+                        <input type="checkbox" id="ev-offline" ${events.includes('offline') ? 'checked' : ''}> 🔴 设备掉线
+                    </label>
+                </div>
+            </div>
+
+            <div class="form-group" style="margin:0">
+                <label style="display:flex;align-items:center;gap:6px;font-size:0.85rem">
+                    <input type="checkbox" id="ch-enabled" ${enabled ? 'checked' : ''}> 启用此通知渠道
+                </label>
+            </div>
+        `;
+
+        const footerHtml = `
+            <button class="btn btn-sm" onclick="App.closeModal()">取消</button>
+            <button class="btn btn-primary btn-sm" onclick="Views.notifications.saveChannel(${isEdit ? c.id : 'null'})">保存</button>
+        `;
+
+        App.openModal(title, bodyHtml, footerHtml);
+    },
+
+    onTypeChange(val) {
+        const whContainer = document.getElementById('cfg-webhook-container');
+        const tgContainer = document.getElementById('cfg-telegram-container');
+        if (val === 'telegram') {
+            whContainer.style.display = 'none';
+            tgContainer.style.display = '';
+        } else {
+            whContainer.style.display = '';
+            tgContainer.style.display = 'none';
+        }
+    },
+
+    async saveChannel(id) {
+        const name = document.getElementById('ch-name').value.trim();
+        const type = document.getElementById('ch-type').value;
+        const enabled = document.getElementById('ch-enabled').checked;
+
+        if (!name) {
+            App.showToast('error', '保存失败', '请输入渠道名称');
+            return;
+        }
+
+        let config = {};
+        if (type === 'telegram') {
+            const token = document.getElementById('cfg-tg-token').value.trim();
+            const chatId = document.getElementById('cfg-tg-chat').value.trim();
+            if (!token || !chatId) {
+                App.showToast('error', '保存失败', '请填写 Telegram Bot Token 和 Chat ID');
+                return;
+            }
+            config = { bot_token: token, chat_id: chatId };
+        } else {
+            const webhookUrl = document.getElementById('cfg-webhook').value.trim();
+            if (!webhookUrl) {
+                App.showToast('error', '保存失败', '请填写 Webhook URL');
+                return;
+            }
+            config = { webhook_url: webhookUrl };
+        }
+
+        const events = [];
+        if (document.getElementById('ev-sms').checked) events.push('sms');
+        if (document.getElementById('ev-call').checked) events.push('call');
+        if (document.getElementById('ev-online').checked) events.push('online');
+        if (document.getElementById('ev-offline').checked) events.push('offline');
+
+        try {
+            if (id) {
+                await App.api(`/notifications/channels/${id}`, {
+                    method: 'PUT',
+                    body: JSON.stringify({ name, type, config, events, enabled }),
+                });
+                App.showToast('info', '✅ 通知渠道已更新', '');
+            } else {
+                await App.api('/notifications/channels', {
+                    method: 'POST',
+                    body: JSON.stringify({ name, type, config, events, enabled }),
+                });
+                App.showToast('info', '✅ 新增通知渠道成功', '');
+            }
+            App.closeModal();
+            this.refresh();
+        } catch (err) {
+            App.showToast('error', '保存失败', err.message);
+        }
+    },
+
+    async testChannel(type, configEncoded) {
+        try {
+            const config = JSON.parse(decodeURIComponent(configEncoded));
+            App.showToast('info', '正在发送测试通知...', '');
+            const res = await App.api('/notifications/test', {
+                method: 'POST',
+                body: JSON.stringify({ type, config }),
+            });
+            App.showToast('info', '✅ 测试通知成功', res.message || '');
+        } catch (err) {
+            App.showToast('error', '测试通知失败', err.message);
+        }
+    },
+
+    async deleteChannel(id) {
+        if (!confirm('确定要删除此通知渠道吗？')) return;
+        try {
+            await App.api(`/notifications/channels/${id}`, { method: 'DELETE' });
+            App.showToast('info', '✅ 通知渠道已删除', '');
+            this.refresh();
+        } catch (err) {
+            App.showToast('error', '删除失败', err.message);
+        }
+    }
+};

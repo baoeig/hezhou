@@ -1,0 +1,130 @@
+# -*- coding: utf-8 -*-
+"""
+通知渠道管理 API
+"""
+import json
+from typing import List, Optional
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from database import get_db
+import notifier
+
+router = APIRouter(prefix="/api/notifications", tags=["notifications"])
+
+
+class ChannelCreate(BaseModel):
+    name: str
+    type: str  # 'wechat', 'feishu', 'telegram', 'dingtalk', 'webhook'
+    config: dict
+    events: List[str] = ["sms", "call", "online", "offline"]
+    enabled: bool = True
+
+
+class ChannelUpdate(BaseModel):
+    name: Optional[str] = None
+    type: Optional[str] = None
+    config: Optional[dict] = None
+    events: Optional[List[str]] = None
+    enabled: Optional[bool] = None
+
+
+class TestChannelReq(BaseModel):
+    type: str
+    config: dict
+
+
+# ------------------------------------------------------------------
+# GET /api/notifications/channels — 获取所有通知渠道
+# ------------------------------------------------------------------
+@router.get("/channels")
+async def list_channels():
+    db = await get_db()
+    cursor = await db.execute(
+        "SELECT * FROM notification_channels ORDER BY id DESC"
+    )
+    rows = await cursor.fetchall()
+    result = []
+    for r in rows:
+        item = dict(r)
+        try:
+            item["config"] = json.loads(item["config"])
+        except Exception:
+            item["config"] = {}
+        try:
+            item["events"] = json.loads(item["events"])
+        except Exception:
+            item["events"] = ["sms", "call", "online", "offline"]
+        item["enabled"] = bool(item["enabled"])
+        result.append(item)
+    return {"channels": result}
+
+
+# ------------------------------------------------------------------
+# POST /api/notifications/channels — 创建新通知渠道
+# ------------------------------------------------------------------
+@router.post("/channels")
+async def create_channel(body: ChannelCreate):
+    db = await get_db()
+    config_json = json.dumps(body.config, ensure_ascii=False)
+    events_json = json.dumps(body.events, ensure_ascii=False)
+    cursor = await db.execute(
+        """INSERT INTO notification_channels (name, type, config, events, enabled)
+           VALUES (?, ?, ?, ?, ?)""",
+        (body.name, body.type, config_json, events_json, 1 if body.enabled else 0),
+    )
+    await db.commit()
+    return {"ok": True, "id": cursor.lastrowid}
+
+
+# ------------------------------------------------------------------
+# PUT /api/notifications/channels/{id} — 更新通知渠道
+# ------------------------------------------------------------------
+@router.put("/channels/{channel_id}")
+async def update_channel(channel_id: int, body: ChannelUpdate):
+    db = await get_db()
+    cursor = await db.execute(
+        "SELECT * FROM notification_channels WHERE id = ?", (channel_id,)
+    )
+    row = await cursor.fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="通知渠道不存在")
+
+    name = body.name if body.name is not None else row["name"]
+    ch_type = body.type if body.type is not None else row["type"]
+    config_json = json.dumps(body.config, ensure_ascii=False) if body.config is not None else row["config"]
+    events_json = json.dumps(body.events, ensure_ascii=False) if body.events is not None else row["events"]
+    enabled = (1 if body.enabled else 0) if body.enabled is not None else row["enabled"]
+
+    await db.execute(
+        """UPDATE notification_channels
+           SET name = ?, type = ?, config = ?, events = ?, enabled = ?
+           WHERE id = ?""",
+        (name, ch_type, config_json, events_json, enabled, channel_id),
+    )
+    await db.commit()
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------
+# DELETE /api/notifications/channels/{id} — 删除通知渠道
+# ------------------------------------------------------------------
+@router.delete("/channels/{channel_id}")
+async def delete_channel(channel_id: int):
+    db = await get_db()
+    await db.execute(
+        "DELETE FROM notification_channels WHERE id = ?", (channel_id,)
+    )
+    await db.commit()
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------
+# POST /api/notifications/test — 发送测试通知
+# ------------------------------------------------------------------
+@router.post("/test")
+async def test_notification(body: TestChannelReq):
+    ok, msg = await notifier.test_channel(body.type, body.config)
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    return {"ok": True, "message": msg}

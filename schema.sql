@@ -63,6 +63,17 @@ CREATE TABLE IF NOT EXISTS settings (
     updated_at  DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 通知渠道表
+CREATE TABLE IF NOT EXISTS notification_channels (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    type        TEXT NOT NULL,
+    config      TEXT NOT NULL,
+    events      TEXT NOT NULL DEFAULT '["sms","call","online","offline"]',
+    enabled     INTEGER DEFAULT 1,
+    created_at  DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 -- 索引
 CREATE INDEX IF NOT EXISTS idx_sms_device ON sms_messages(device_id);
 CREATE INDEX IF NOT EXISTS idx_sms_time ON sms_messages(sms_time);

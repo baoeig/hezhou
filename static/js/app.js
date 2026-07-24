@@ -57,6 +57,7 @@ const App = {
             devices: '📡 设备管理',
             sms: '💬 短信管理',
             calls: '📞 来电记录',
+            notifications: '🔔 通知管理',
             system: '🖥️ 系统监控',
         };
         document.getElementById('page-title').textContent = titles[view] || '';
