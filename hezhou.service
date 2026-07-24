@@ -1,0 +1,16 @@
+[Unit]
+Description=HeZhou Air780EPV Management Dashboard
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/hezhou
+ExecStart=/usr/bin/python3 /opt/hezhou/app.py
+Restart=always
+RestartSec=5
+Environment=LOG_LEVEL=INFO
+Environment=WECHAT_ENABLED=false
+
+[Install]
+WantedBy=multi-user.target

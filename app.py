@@ -1,0 +1,256 @@
+# -*- coding: utf-8 -*-
+"""
+合宙 Air780EPV 多设备管理后台
+FastAPI 应用入口
+"""
+import json
+import logging
+import urllib.request
+from contextlib import asynccontextmanager
+from datetime import datetime
+
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+
+import config
+from database import init_db, get_db, close_db
+from serial_manager import serial_manager
+from routers import devices, sms, calls, system, ws
+from routers.ws import ws_manager
+
+# 日志配置
+logging.basicConfig(
+    level=getattr(logging, config.LOG_LEVEL),
+    format="[%(asctime)s] [%(levelname)s] [%(name)s] %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+logger = logging.getLogger("app")
+
+
+# ------------------------------------------------------------------
+# 事件处理器 — 串口管理器的事件回调
+# ------------------------------------------------------------------
+async def handle_device_event(event_type: str, data: dict):
+    """
+    处理来自 Air780EPV 设备的所有事件
+    写入数据库 + 通过 WebSocket 广播
+    """
+    db = await get_db()
+
+    if event_type == "sms":
+        # 收到新短信
+        imei = data.get("_imei", "")
+        sender = data.get("sender", "")
+        content = data.get("content", "")
+        sms_time = data.get("time", datetime.now().isoformat())
+
+        # 查找设备 ID
+        cursor = await db.execute(
+            "SELECT id FROM devices WHERE imei = ?", (imei,)
+        )
+        row = await cursor.fetchone()
+        device_id = row["id"] if row else None
+
+        if device_id:
+            await db.execute(
+                """INSERT INTO sms_messages
+                   (device_id, direction, phone, content, status, sms_time)
+                   VALUES (?, 'incoming', ?, ?, 'received', ?)""",
+                (device_id, sender, content, sms_time),
+            )
+            await db.commit()
+
+        # 企业微信转发
+        if config.WECHAT_ENABLED:
+            await _forward_to_wechat(sender, content, sms_time)
+
+        # 获取短信 ID
+        sms_cursor = await db.execute("SELECT last_insert_rowid() as id")
+        sms_row = await sms_cursor.fetchone()
+
+        await ws_manager.broadcast(
+            "new_sms",
+            {
+                "id": sms_row["id"] if sms_row else None,
+                "imei": imei,
+                "sender": sender,
+                "content": content,
+                "time": sms_time,
+            },
+        )
+        logger.info(f"📨 新短信 [{imei}] 来自 {sender}: {content[:50]}")
+
+    elif event_type == "call_inc":
+        # 来电
+        imei = data.get("_imei", "")
+        phone = data.get("number", "")
+
+        cursor = await db.execute(
+            "SELECT id FROM devices WHERE imei = ?", (imei,)
+        )
+        row = await cursor.fetchone()
+        if row:
+            await db.execute(
+                """INSERT INTO call_logs
+                   (device_id, direction, phone, call_time)
+                   VALUES (?, 'incoming', ?, datetime('now', 'localtime'))""",
+                (row["id"], phone),
+            )
+            await db.commit()
+
+        await ws_manager.broadcast(
+            "incoming_call",
+            {"imei": imei, "phone": phone},
+        )
+        logger.info(f"📞 来电 [{imei}] 来自 {phone}")
+
+    elif event_type == "device_identity":
+        # 新设备身份上报 → 注册/更新数据库
+        imei = data.get("imei", "")
+        iccid = data.get("iccid", "")
+        firmware = data.get("firmware", "")
+        port = data.get("_port", "")
+
+        if imei:
+            await db.execute(
+                """INSERT INTO devices (imei, iccid, firmware, serial_port, status, last_seen)
+                   VALUES (?, ?, ?, ?, 'online', datetime('now', 'localtime'))
+                   ON CONFLICT(imei) DO UPDATE SET
+                       iccid = excluded.iccid,
+                       firmware = excluded.firmware,
+                       serial_port = excluded.serial_port,
+                       status = 'online',
+                       last_seen = datetime('now', 'localtime')""",
+                (imei, iccid, firmware, port),
+            )
+            await db.commit()
+
+        await ws_manager.broadcast("device_update", data)
+        logger.info(f"🆔 设备注册 IMEI={imei}")
+
+    elif event_type == "sim_info":
+        imei = data.get("_imei", "")
+        if imei:
+            await db.execute(
+                """UPDATE devices SET
+                       iccid = ?, imsi = ?, operator = ?, last_seen = datetime('now', 'localtime')
+                   WHERE imei = ?""",
+                (
+                    data.get("iccid", ""),
+                    data.get("imsi", ""),
+                    data.get("operator", ""),
+                    imei,
+                ),
+            )
+            await db.commit()
+        await ws_manager.broadcast("device_update", data)
+
+    elif event_type in ("device_online", "device_offline"):
+        imei = data.get("imei", "")
+        new_status = "online" if event_type == "device_online" else "offline"
+        if imei:
+            await db.execute(
+                "UPDATE devices SET status = ?, last_seen = datetime('now', 'localtime') WHERE imei = ?",
+                (new_status, imei),
+            )
+            await db.commit()
+        await ws_manager.broadcast(event_type, data)
+        logger.info(
+            f"{'🟢' if new_status == 'online' else '🔴'} 设备 {imei or data.get('port', '')} {new_status}"
+        )
+
+    elif event_type == "status":
+        imei = data.get("_imei", "")
+        if imei:
+            await db.execute(
+                "UPDATE devices SET csq = ?, last_seen = datetime('now', 'localtime') WHERE imei = ?",
+                (data.get("csq", 0), imei),
+            )
+            await db.commit()
+        await ws_manager.broadcast("device_update", data)
+
+    elif event_type == "sms_sent":
+        await ws_manager.broadcast("sms_sent", data)
+
+    else:
+        # 其他事件直接广播
+        await ws_manager.broadcast(event_type, data)
+
+
+async def _forward_to_wechat(sender: str, content: str, msg_time: str):
+    """转发短信到企业微信 (保留原有能力)"""
+    if "YOUR_KEY" in config.WECHAT_WEBHOOK_URL:
+        return
+
+    markdown_text = (
+        f"### 📩 收到新短信\n"
+        f"> **发件人**: `{sender}`\n"
+        f"> **接收时间**: `{msg_time}`\n"
+        f"> **短信内容**:\n"
+        f'> <font color="comment">{content}</font>'
+    )
+    payload = {"msgtype": "markdown", "markdown": {"content": markdown_text}}
+
+    try:
+        data = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            config.WECHAT_WEBHOOK_URL,
+            data=data,
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            logger.info(f"✅ 短信已转发到企业微信 [{sender}]")
+    except Exception as e:
+        logger.error(f"❌ 企业微信转发失败: {e}")
+
+
+# ------------------------------------------------------------------
+# FastAPI 生命周期
+# ------------------------------------------------------------------
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # 启动
+    logger.info("=" * 50)
+    logger.info("合宙 Air780EPV 管理后台启动中...")
+    logger.info("=" * 50)
+    await init_db()
+    serial_manager.set_event_callback(handle_device_event)
+    await serial_manager.start()
+    logger.info(f"🌐 管理后台: http://{config.HOST}:{config.PORT}")
+    yield
+    # 关闭
+    await serial_manager.stop()
+    await close_db()
+    logger.info("管理后台已关闭")
+
+
+# ------------------------------------------------------------------
+# FastAPI 应用
+# ------------------------------------------------------------------
+app = FastAPI(
+    title="合宙 Air780EPV 管理后台",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+# 注册路由
+app.include_router(devices.router)
+app.include_router(sms.router)
+app.include_router(calls.router)
+app.include_router(system.router)
+app.include_router(ws.router)
+
+# 静态文件 (前端 Dashboard)
+app.mount("/", StaticFiles(directory="static", html=True), name="static")
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(
+        "app:app",
+        host=config.HOST,
+        port=config.PORT,
+        reload=config.DEBUG,
+        log_level=config.LOG_LEVEL.lower(),
+    )
