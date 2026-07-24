@@ -33,6 +33,9 @@ class DeviceConnection:
         self.imei: str = ""
         self.iccid: str = ""
         self.phone_number: str = ""
+        self.data_enabled: bool = True
+        self.vowifi_enabled: bool = False
+        self.vowifi_status: str = "disabled"
         self.csq: int = 0
         self.operator: str = ""
         self.firmware: str = ""
@@ -52,6 +55,9 @@ class DeviceConnection:
             "imei": self.imei,
             "iccid": self.iccid,
             "phone_number": self.phone_number,
+            "data_enabled": self.data_enabled,
+            "vowifi_enabled": self.vowifi_enabled,
+            "vowifi_status": self.vowifi_status,
             "csq": self.csq,
             "operator": self.operator,
             "firmware": self.firmware,
@@ -220,6 +226,12 @@ class SerialManager:
             dev.iccid = data.get("iccid", dev.iccid)
             dev.phone_number = data.get("phone_number") or data.get("phone", dev.phone_number)
             dev.firmware = data.get("firmware", dev.firmware)
+            if "data_enabled" in data:
+                dev.data_enabled = bool(data["data_enabled"])
+            if "vowifi_enabled" in data:
+                dev.vowifi_enabled = bool(data["vowifi_enabled"])
+            if "vowifi_status" in data:
+                dev.vowifi_status = str(data["vowifi_status"])
             logger.info(f"[{dev.port}] 设备身份: IMEI={dev.imei}")
 
         elif event == "pong":
@@ -228,11 +240,31 @@ class SerialManager:
         elif event == "status":
             dev.csq = data.get("csq", dev.csq)
             dev.imei = data.get("imei", dev.imei)
+            if "data_enabled" in data:
+                dev.data_enabled = bool(data["data_enabled"])
+            if "vowifi_enabled" in data:
+                dev.vowifi_enabled = bool(data["vowifi_enabled"])
 
         elif event == "sim_info":
             dev.iccid = data.get("iccid", dev.iccid)
             dev.phone_number = data.get("phone_number") or data.get("phone", dev.phone_number)
             dev.operator = data.get("operator", dev.operator)
+            if "data_enabled" in data:
+                dev.data_enabled = bool(data["data_enabled"])
+            if "vowifi_enabled" in data:
+                dev.vowifi_enabled = bool(data["vowifi_enabled"])
+
+        elif event == "data_ctrl":
+            if "data_enabled" in data:
+                dev.data_enabled = bool(data["data_enabled"])
+                logger.info(f"[{dev.port}] 蜂窝上网控制变更: data_enabled={dev.data_enabled}")
+
+        elif event == "vowifi_ctrl":
+            if "vowifi_enabled" in data:
+                dev.vowifi_enabled = bool(data["vowifi_enabled"])
+            if "vowifi_status" in data:
+                dev.vowifi_status = str(data["vowifi_status"])
+            logger.info(f"[{dev.port}] VoWiFi状态控制变更: enabled={dev.vowifi_enabled}, status={dev.vowifi_status}")
 
         elif event == "net_ready":
             dev.csq = data.get("csq", dev.csq)
@@ -278,6 +310,16 @@ class SerialManager:
         """通过指定设备发送短信"""
         payload = json.dumps({"to": to, "content": content}, ensure_ascii=False)
         return self.send_command(port, f"SMS_SEND:{payload}")
+
+    def toggle_data(self, port: str, enable: bool) -> bool:
+        """控制设备上网功能 (移动数据开关)"""
+        payload = json.dumps({"enable": enable}, ensure_ascii=False)
+        return self.send_command(port, f"DATA_CTRL:{payload}")
+
+    def toggle_vowifi(self, port: str, enable: bool, ssid: str = "", password: str = "") -> bool:
+        """控制设备 VoWiFi 功能 (Voice over WiFi)"""
+        payload = json.dumps({"enable": enable, "ssid": ssid, "password": password}, ensure_ascii=False)
+        return self.send_command(port, f"VOWIFI_CTRL:{payload}")
 
     def request_status(self, port: str) -> bool:
         """请求设备状态"""

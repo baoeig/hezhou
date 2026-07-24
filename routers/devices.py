@@ -15,10 +15,22 @@ router = APIRouter(prefix="/api/devices", tags=["devices"])
 class DeviceUpdate(BaseModel):
     name: str = ""
     phone_number: str = ""
+    data_enabled: bool | None = None
+    vowifi_enabled: bool | None = None
 
 
 class DeviceCommand(BaseModel):
     command: str
+
+
+class DataCtrlReq(BaseModel):
+    enable: bool
+
+
+class VoWiFiCtrlReq(BaseModel):
+    enable: bool
+    ssid: str = ""
+    password: str = ""
 
 
 # ------------------------------------------------------------------
@@ -43,6 +55,9 @@ async def list_devices():
             db_devices[imei]["csq"] = ld["csq"]
             db_devices[imei]["serial_port"] = ld["port"]
             db_devices[imei]["last_seen"] = ld["last_seen"]
+            db_devices[imei]["data_enabled"] = ld.get("data_enabled", db_devices[imei].get("data_enabled", 1))
+            db_devices[imei]["vowifi_enabled"] = ld.get("vowifi_enabled", db_devices[imei].get("vowifi_enabled", 0))
+            db_devices[imei]["vowifi_status"] = ld.get("vowifi_status", db_devices[imei].get("vowifi_status", "disabled"))
             if ld.get("phone_number") and not db_devices[imei].get("phone_number"):
                 db_devices[imei]["phone_number"] = ld["phone_number"]
         elif imei:
@@ -52,6 +67,9 @@ async def list_devices():
                 "imei": imei,
                 "name": "",
                 "phone_number": ld.get("phone_number", ""),
+                "data_enabled": ld.get("data_enabled", True),
+                "vowifi_enabled": ld.get("vowifi_enabled", False),
+                "vowifi_status": ld.get("vowifi_status", "disabled"),
                 "serial_port": ld["port"],
                 "status": ld["status"],
                 "csq": ld["csq"],
@@ -83,6 +101,9 @@ async def get_device(imei: str):
             device["status"] = live.status
             device["csq"] = live.csq
             device["serial_port"] = live.port
+            device["data_enabled"] = live.data_enabled
+            device["vowifi_enabled"] = live.vowifi_enabled
+            device["vowifi_status"] = live.vowifi_status
             if live.phone_number and not device.get("phone_number"):
                 device["phone_number"] = live.phone_number
     elif live:
@@ -112,7 +133,7 @@ async def get_device(imei: str):
 
 
 # ------------------------------------------------------------------
-# PUT /api/devices/{imei} — 更新设备信息 (如名称、本机号码)
+# PUT /api/devices/{imei} — 更新设备信息
 # ------------------------------------------------------------------
 @router.put("/{imei}")
 async def update_device(imei: str, body: DeviceUpdate):
@@ -123,6 +144,41 @@ async def update_device(imei: str, body: DeviceUpdate):
     )
     await db.commit()
     return {"ok": True}
+
+
+# ------------------------------------------------------------------
+# POST /api/devices/{imei}/data_ctrl — 控制蜂窝上网功能
+# ------------------------------------------------------------------
+@router.post("/{imei}/data_ctrl")
+async def control_data(imei: str, body: DataCtrlReq):
+    db = await get_db()
+    dev = serial_manager.get_device_by_imei(imei)
+    if dev:
+        serial_manager.toggle_data(dev.port, body.enable)
+    await db.execute(
+        "UPDATE devices SET data_enabled = ? WHERE imei = ?",
+        (1 if body.enable else 0, imei),
+    )
+    await db.commit()
+    return {"ok": True, "data_enabled": body.enable}
+
+
+# ------------------------------------------------------------------
+# POST /api/devices/{imei}/vowifi_ctrl — 控制 VoWiFi 功能
+# ------------------------------------------------------------------
+@router.post("/{imei}/vowifi_ctrl")
+async def control_vowifi(imei: str, body: VoWiFiCtrlReq):
+    db = await get_db()
+    dev = serial_manager.get_device_by_imei(imei)
+    if dev:
+        serial_manager.toggle_vowifi(dev.port, body.enable, body.ssid, body.password)
+    v_status = "registered" if body.enable else "disabled"
+    await db.execute(
+        "UPDATE devices SET vowifi_enabled = ?, vowifi_status = ? WHERE imei = ?",
+        (1 if body.enable else 0, v_status, imei),
+    )
+    await db.commit()
+    return {"ok": True, "vowifi_enabled": body.enable, "vowifi_status": v_status}
 
 
 # ------------------------------------------------------------------

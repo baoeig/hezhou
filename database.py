@@ -32,6 +32,18 @@ async def init_db():
         await db.execute("ALTER TABLE devices ADD COLUMN phone_number TEXT DEFAULT ''")
     except Exception:
         pass
+    try:
+        await db.execute("ALTER TABLE devices ADD COLUMN data_enabled INTEGER DEFAULT 1")
+    except Exception:
+        pass
+    try:
+        await db.execute("ALTER TABLE devices ADD COLUMN vowifi_enabled INTEGER DEFAULT 0")
+    except Exception:
+        pass
+    try:
+        await db.execute("ALTER TABLE devices ADD COLUMN vowifi_status TEXT DEFAULT 'disabled'")
+    except Exception:
+        pass
     await db.commit()
 
 

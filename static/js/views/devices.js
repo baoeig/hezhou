@@ -50,25 +50,37 @@ Views.devices = {
                             <span class="device-meta-value">${d.imei || '-'}</span>
                         </div>
                         <div class="device-meta-item">
-                            <span class="device-meta-label">信号强度</span>
-                            <span class="device-meta-value">${App.signalBarsHtml(d.csq || 0)} CSQ ${d.csq || 0}</span>
+                            <span class="device-meta-label">蜂窝上网</span>
+                            <span class="device-meta-value">
+                                <span class="tag tag-${d.data_enabled !== false && d.data_enabled !== 0 ? 'green' : 'red'}">
+                                    ${d.data_enabled !== false && d.data_enabled !== 0 ? '🌐 已开启' : '🚫 已断开'}
+                                </span>
+                            </span>
                         </div>
                         <div class="device-meta-item">
-                            <span class="device-meta-label">ICCID</span>
-                            <span class="device-meta-value">${d.iccid || '-'}</span>
+                            <span class="device-meta-label">VoWiFi 通话</span>
+                            <span class="device-meta-value">
+                                <span class="tag tag-${d.vowifi_enabled ? 'blue' : 'gray'}">
+                                    ${d.vowifi_enabled ? '📶 已注册' : '⚪ 未开启'}
+                                </span>
+                            </span>
+                        </div>
+                        <div class="device-meta-item">
+                            <span class="device-meta-label">信号强度</span>
+                            <span class="device-meta-value">${App.signalBarsHtml(d.csq || 0)} CSQ ${d.csq || 0}</span>
                         </div>
                         <div class="device-meta-item">
                             <span class="device-meta-label">运营商</span>
                             <span class="device-meta-value">${d.operator || '-'}</span>
                         </div>
-                        <div class="device-meta-item">
-                            <span class="device-meta-label">串口</span>
-                            <span class="device-meta-value">${d.serial_port || '-'}</span>
-                        </div>
-                        <div class="device-meta-item">
-                            <span class="device-meta-label">最后活跃</span>
-                            <span class="device-meta-value">${App.formatTime(d.last_seen)}</span>
-                        </div>
+                    </div>
+                    <div style="display:flex;gap:8px;margin-top:14px;padding-top:10px;border-top:1px solid var(--border-color)" onclick="event.stopPropagation()">
+                        <button class="btn btn-sm ${d.data_enabled !== false && d.data_enabled !== 0 ? 'btn-danger' : 'btn-primary'}" style="flex:1;font-size:0.75rem" onclick="Views.devices.toggleData('${d.imei}', ${d.data_enabled !== false && d.data_enabled !== 0})">
+                            ${d.data_enabled !== false && d.data_enabled !== 0 ? '🚫 断开上网' : '🌐 开启上网'}
+                        </button>
+                        <button class="btn btn-sm ${d.vowifi_enabled ? 'btn-danger' : 'btn-primary'}" style="flex:1;font-size:0.75rem" onclick="Views.devices.toggleVowifi('${d.imei}', ${!!d.vowifi_enabled})">
+                            ${d.vowifi_enabled ? '关闭 VoWiFi' : '开启 VoWiFi'}
+                        </button>
                     </div>
                 </div>
             `).join('');
@@ -107,18 +119,25 @@ Views.devices = {
                         <input class="form-input" id="dev-phone-input" value="${d.phone_number || ''}" placeholder="输入或修改本机手机号">
                     </div>
                 </div>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:0.85rem">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:0.85rem;margin-bottom:16px">
                     <div><span style="color:var(--text-muted)">IMEI:</span> ${d.imei}</div>
                     <div><span style="color:var(--text-muted)">状态:</span> <span class="tag tag-${d.status === 'online' ? 'green' : 'red'}">${d.status}</span></div>
                     <div><span style="color:var(--text-muted)">本机号码:</span> <strong style="color:var(--color-primary)">${d.phone_number || '-'}</strong></div>
+                    <div><span style="color:var(--text-muted)">蜂窝上网:</span> <span class="tag tag-${d.data_enabled !== false && d.data_enabled !== 0 ? 'green' : 'red'}">${d.data_enabled !== false && d.data_enabled !== 0 ? '已开启' : '已禁上网'}</span></div>
+                    <div><span style="color:var(--text-muted)">VoWiFi 状态:</span> <span class="tag tag-${d.vowifi_enabled ? 'blue' : 'gray'}">${d.vowifi_enabled ? '已启用 (' + (d.vowifi_status || 'registered') + ')' : '未启用'}</span></div>
                     <div><span style="color:var(--text-muted)">ICCID:</span> ${d.iccid || '-'}</div>
                     <div><span style="color:var(--text-muted)">IMSI:</span> ${d.imsi || '-'}</div>
                     <div><span style="color:var(--text-muted)">运营商:</span> ${d.operator || '-'}</div>
                     <div><span style="color:var(--text-muted)">信号:</span> CSQ ${d.csq || 0}</div>
                     <div><span style="color:var(--text-muted)">固件:</span> ${d.firmware || '-'}</div>
-                    <div><span style="color:var(--text-muted)">串口:</span> ${d.serial_port || '-'}</div>
-                    <div><span style="color:var(--text-muted)">短信数:</span> ${d.sms_count || 0}</div>
-                    <div><span style="color:var(--text-muted)">通话数:</span> ${d.call_count || 0}</div>
+                </div>
+                <div style="padding:12px;background:var(--bg-tertiary);border-radius:8px;display:flex;gap:10px">
+                    <button class="btn btn-sm ${d.data_enabled !== false && d.data_enabled !== 0 ? 'btn-danger' : 'btn-primary'}" style="flex:1" onclick="Views.devices.toggleData('${d.imei}', ${d.data_enabled !== false && d.data_enabled !== 0})">
+                        ${d.data_enabled !== false && d.data_enabled !== 0 ? '🚫 禁用蜂窝上网' : '🌐 允许蜂窝上网'}
+                    </button>
+                    <button class="btn btn-sm ${d.vowifi_enabled ? 'btn-danger' : 'btn-primary'}" style="flex:1" onclick="Views.devices.toggleVowifi('${d.imei}', ${!!d.vowifi_enabled})">
+                        ${d.vowifi_enabled ? '关闭 VoWiFi' : '开启 VoWiFi 通话'}
+                    </button>
                 </div>
             `;
             const footerHtml = `
@@ -145,6 +164,36 @@ Views.devices = {
             this.refresh();
         } catch (err) {
             App.showToast('error', '保存失败', err.message);
+        }
+    },
+
+    async toggleData(imei, currentStatus) {
+        const newEnable = !currentStatus;
+        try {
+            await App.api(`/devices/${imei}/data_ctrl`, {
+                method: 'POST',
+                body: JSON.stringify({ enable: newEnable }),
+            });
+            App.showToast('info', `✅ 已${newEnable ? '开启' : '关闭'}蜂窝上网`, '');
+            App.closeModal();
+            this.refresh();
+        } catch (err) {
+            App.showToast('error', '控制上网失败', err.message);
+        }
+    },
+
+    async toggleVowifi(imei, currentStatus) {
+        const newEnable = !currentStatus;
+        try {
+            await App.api(`/devices/${imei}/vowifi_ctrl`, {
+                method: 'POST',
+                body: JSON.stringify({ enable: newEnable }),
+            });
+            App.showToast('info', `✅ 已${newEnable ? '开启' : '关闭'} VoWiFi 功能`, '');
+            App.closeModal();
+            this.refresh();
+        } catch (err) {
+            App.showToast('error', '控制 VoWiFi 失败', err.message);
         }
     },
 

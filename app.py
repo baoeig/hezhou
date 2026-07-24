@@ -164,6 +164,29 @@ async def handle_device_event(event_type: str, data: dict):
             await db.commit()
         await ws_manager.broadcast("device_update", data)
 
+    elif event_type == "data_ctrl":
+        imei = data.get("_imei", "")
+        data_enabled = 1 if data.get("data_enabled") else 0
+        if imei:
+            await db.execute(
+                "UPDATE devices SET data_enabled = ? WHERE imei = ?",
+                (data_enabled, imei),
+            )
+            await db.commit()
+        await ws_manager.broadcast("device_update", data)
+
+    elif event_type == "vowifi_ctrl":
+        imei = data.get("_imei", "")
+        vowifi_enabled = 1 if data.get("vowifi_enabled") else 0
+        vowifi_status = data.get("vowifi_status", "disabled")
+        if imei:
+            await db.execute(
+                "UPDATE devices SET vowifi_enabled = ?, vowifi_status = ? WHERE imei = ?",
+                (vowifi_enabled, vowifi_status, imei),
+            )
+            await db.commit()
+        await ws_manager.broadcast("device_update", data)
+
     elif event_type in ("device_online", "device_offline"):
         imei = data.get("imei", "")
         new_status = "online" if event_type == "device_online" else "offline"

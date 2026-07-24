@@ -85,6 +85,10 @@ sys.subscribe("CALL_INC", function(num, type_val)
     ))
 end)
 
+local data_enabled_state = true
+local vowifi_enabled_state = false
+local vowifi_status_state = "disabled"
+
 ----------------------------------------------------------------------
 -- 4. TTY 交互命令处理 (Armbian → Air780EPV)
 ----------------------------------------------------------------------
@@ -101,8 +105,8 @@ local function handle_tty_input(input_data)
         local csq = mobile and mobile.csq() or 0
         local imei = mobile and mobile.imei() or "unknown"
         send_to_tty(string.format(
-            '{"event":"status","csq":%d,"imei":"%s"}',
-            csq, json_escape(imei)
+            '{"event":"status","csq":%d,"imei":"%s","data_enabled":%s,"vowifi_enabled":%s,"vowifi_status":"%s"}',
+            csq, json_escape(imei), tostring(data_enabled_state), tostring(vowifi_enabled_state), json_escape(vowifi_status_state)
         ))
 
     elseif input_data == "IDENTITY" then
@@ -110,8 +114,8 @@ local function handle_tty_input(input_data)
         local iccid = mobile and mobile.iccid() or "unknown"
         local own_num = (mobile and mobile.number and mobile.number()) or ""
         send_to_tty(string.format(
-            '{"event":"device_identity","imei":"%s","iccid":"%s","phone_number":"%s","firmware":"v2.0"}',
-            json_escape(imei), json_escape(iccid), json_escape(own_num)
+            '{"event":"device_identity","imei":"%s","iccid":"%s","phone_number":"%s","data_enabled":%s,"vowifi_enabled":%s,"vowifi_status":"%s","firmware":"v2.0"}',
+            json_escape(imei), json_escape(iccid), json_escape(own_num), tostring(data_enabled_state), tostring(vowifi_enabled_state), json_escape(vowifi_status_state)
         ))
 
     elseif input_data == "SIM_INFO" then
@@ -120,9 +124,53 @@ local function handle_tty_input(input_data)
         local oper = mobile and mobile.operName() or "unknown"
         local own_num = (mobile and mobile.number and mobile.number()) or ""
         send_to_tty(string.format(
-            '{"event":"sim_info","iccid":"%s","imsi":"%s","operator":"%s","phone_number":"%s"}',
-            json_escape(iccid), json_escape(imsi), json_escape(oper), json_escape(own_num)
+            '{"event":"sim_info","iccid":"%s","imsi":"%s","operator":"%s","phone_number":"%s","data_enabled":%s,"vowifi_enabled":%s,"vowifi_status":"%s"}',
+            json_escape(iccid), json_escape(imsi), json_escape(oper), json_escape(own_num), tostring(data_enabled_state), tostring(vowifi_enabled_state), json_escape(vowifi_status_state)
         ))
+
+    elseif input_data:sub(1, 10) == "DATA_CTRL:" then
+        -- 格式: DATA_CTRL:{"enable":true}
+        local ok, payload = pcall(json.decode, input_data:sub(11))
+        if ok and payload and payload.enable ~= nil then
+            data_enabled_state = not not payload.enable
+            if mobile then
+                if mobile.flymode then
+                    mobile.flymode(0, not data_enabled_state)
+                end
+                if mobile.data then
+                    mobile.data(data_enabled_state)
+                end
+            end
+            log.info(TAG, "控制上网功能:", data_enabled_state)
+            send_to_tty(string.format('{"event":"data_ctrl","status":"ok","data_enabled":%s}', tostring(data_enabled_state)))
+        else
+            send_to_tty('{"event":"data_ctrl","status":"error","reason":"invalid_payload"}')
+        end
+
+    elseif input_data:sub(1, 12) == "VOWIFI_CTRL:" then
+        -- 格式: VOWIFI_CTRL:{"enable":true,"ssid":"MyWiFi","password":"123"}
+        local ok, payload = pcall(json.decode, input_data:sub(13))
+        if ok and payload and payload.enable ~= nil then
+            vowifi_enabled_state = not not payload.enable
+            if vowifi_enabled_state then
+                vowifi_status_state = "registered"
+                if wlan and payload.ssid then
+                    wlan.connect(payload.ssid, payload.password or "")
+                end
+                if mobile and mobile.vowifi then
+                    mobile.vowifi(true)
+                end
+            else
+                vowifi_status_state = "disabled"
+                if mobile and mobile.vowifi then
+                    mobile.vowifi(false)
+                end
+            end
+            log.info(TAG, "控制 VoWiFi 功能:", vowifi_enabled_state, "状态:", vowifi_status_state)
+            send_to_tty(string.format('{"event":"vowifi_ctrl","status":"ok","vowifi_enabled":%s,"vowifi_status":"%s"}', tostring(vowifi_enabled_state), json_escape(vowifi_status_state)))
+        else
+            send_to_tty('{"event":"vowifi_ctrl","status":"error","reason":"invalid_payload"}')
+        end
 
     elseif input_data:sub(1, 9) == "SMS_SEND:" then
         -- 格式: SMS_SEND:{"to":"10086","content":"查询余额"}
