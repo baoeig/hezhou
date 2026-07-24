@@ -28,6 +28,10 @@ async def init_db():
     with open(schema_path, "r", encoding="utf-8") as f:
         sql = f.read()
     await db.executescript(sql)
+    try:
+        await db.execute("ALTER TABLE devices ADD COLUMN phone_number TEXT DEFAULT ''")
+    except Exception:
+        pass
     await db.commit()
 
 

@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS devices (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     imei        TEXT UNIQUE NOT NULL,
     name        TEXT DEFAULT '',
+    phone_number TEXT DEFAULT '',
     serial_port TEXT,
     status      TEXT DEFAULT 'offline',
     csq         INTEGER DEFAULT 0,

@@ -14,6 +14,7 @@ router = APIRouter(prefix="/api/devices", tags=["devices"])
 
 class DeviceUpdate(BaseModel):
     name: str = ""
+    phone_number: str = ""
 
 
 class DeviceCommand(BaseModel):
@@ -42,12 +43,15 @@ async def list_devices():
             db_devices[imei]["csq"] = ld["csq"]
             db_devices[imei]["serial_port"] = ld["port"]
             db_devices[imei]["last_seen"] = ld["last_seen"]
+            if ld.get("phone_number") and not db_devices[imei].get("phone_number"):
+                db_devices[imei]["phone_number"] = ld["phone_number"]
         elif imei:
             # 新设备, 尚未写入数据库
             db_devices[imei] = {
                 "id": None,
                 "imei": imei,
                 "name": "",
+                "phone_number": ld.get("phone_number", ""),
                 "serial_port": ld["port"],
                 "status": ld["status"],
                 "csq": ld["csq"],
@@ -79,6 +83,8 @@ async def get_device(imei: str):
             device["status"] = live.status
             device["csq"] = live.csq
             device["serial_port"] = live.port
+            if live.phone_number and not device.get("phone_number"):
+                device["phone_number"] = live.phone_number
     elif live:
         device = live.to_dict()
         device["id"] = None
@@ -106,13 +112,14 @@ async def get_device(imei: str):
 
 
 # ------------------------------------------------------------------
-# PUT /api/devices/{imei} — 更新设备信息 (如名称)
+# PUT /api/devices/{imei} — 更新设备信息 (如名称、本机号码)
 # ------------------------------------------------------------------
 @router.put("/{imei}")
 async def update_device(imei: str, body: DeviceUpdate):
     db = await get_db()
     await db.execute(
-        "UPDATE devices SET name = ? WHERE imei = ?", (body.name, imei)
+        "UPDATE devices SET name = ?, phone_number = ? WHERE imei = ?",
+        (body.name, body.phone_number, imei),
     )
     await db.commit()
     return {"ok": True}

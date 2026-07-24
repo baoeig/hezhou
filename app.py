@@ -41,15 +41,25 @@ async def handle_device_event(event_type: str, data: dict):
         # 收到新短信
         imei = data.get("_imei", "")
         sender = data.get("sender", "")
+        receiver = data.get("receiver", "")
         content = data.get("content", "")
         sms_time = data.get("time", datetime.now().isoformat())
 
-        # 查找设备 ID
+        # 查找设备 ID 与手机号
         cursor = await db.execute(
-            "SELECT id FROM devices WHERE imei = ?", (imei,)
+            "SELECT id, phone_number, name FROM devices WHERE imei = ?", (imei,)
         )
         row = await cursor.fetchone()
         device_id = row["id"] if row else None
+        device_phone = row["phone_number"] if (row and row["phone_number"]) else receiver
+        device_name = row["name"] if row else ""
+
+        # 如果上报了本机号码且数据库中为空，则自动更新数据库中的手机号
+        if receiver and row and not row["phone_number"]:
+            await db.execute(
+                "UPDATE devices SET phone_number = ? WHERE id = ?", (receiver, device_id)
+            )
+            await db.commit()
 
         if device_id:
             await db.execute(
@@ -62,7 +72,7 @@ async def handle_device_event(event_type: str, data: dict):
 
         # 企业微信转发
         if config.WECHAT_ENABLED:
-            await _forward_to_wechat(sender, content, sms_time)
+            await _forward_to_wechat(sender, content, sms_time, device_phone=device_phone, device_name=device_name, imei=imei)
 
         # 获取短信 ID
         sms_cursor = await db.execute("SELECT last_insert_rowid() as id")
@@ -74,11 +84,13 @@ async def handle_device_event(event_type: str, data: dict):
                 "id": sms_row["id"] if sms_row else None,
                 "imei": imei,
                 "sender": sender,
+                "device_phone": device_phone,
+                "device_name": device_name,
                 "content": content,
                 "time": sms_time,
             },
         )
-        logger.info(f"📨 新短信 [{imei}] 来自 {sender}: {content[:50]}")
+        logger.info(f"📨 新短信 [{imei}] (本机:{device_phone}) 来自 {sender}: {content[:50]}")
 
     elif event_type == "call_inc":
         # 来电
@@ -108,20 +120,22 @@ async def handle_device_event(event_type: str, data: dict):
         # 新设备身份上报 → 注册/更新数据库
         imei = data.get("imei", "")
         iccid = data.get("iccid", "")
+        phone_number = data.get("phone_number") or data.get("phone", "")
         firmware = data.get("firmware", "")
         port = data.get("_port", "")
 
         if imei:
             await db.execute(
-                """INSERT INTO devices (imei, iccid, firmware, serial_port, status, last_seen)
-                   VALUES (?, ?, ?, ?, 'online', datetime('now', 'localtime'))
+                """INSERT INTO devices (imei, iccid, phone_number, firmware, serial_port, status, last_seen)
+                   VALUES (?, ?, ?, ?, ?, 'online', datetime('now', 'localtime'))
                    ON CONFLICT(imei) DO UPDATE SET
                        iccid = excluded.iccid,
+                       phone_number = CASE WHEN excluded.phone_number != '' THEN excluded.phone_number ELSE devices.phone_number END,
                        firmware = excluded.firmware,
                        serial_port = excluded.serial_port,
                        status = 'online',
                        last_seen = datetime('now', 'localtime')""",
-                (imei, iccid, firmware, port),
+                (imei, iccid, phone_number, firmware, port),
             )
             await db.commit()
 
@@ -130,13 +144,18 @@ async def handle_device_event(event_type: str, data: dict):
 
     elif event_type == "sim_info":
         imei = data.get("_imei", "")
+        phone_number = data.get("phone_number") or data.get("phone", "")
         if imei:
             await db.execute(
                 """UPDATE devices SET
-                       iccid = ?, imsi = ?, operator = ?, last_seen = datetime('now', 'localtime')
+                       iccid = ?,
+                       phone_number = CASE WHEN ? != '' THEN ? ELSE phone_number END,
+                       imsi = ?, operator = ?, last_seen = datetime('now', 'localtime')
                    WHERE imei = ?""",
                 (
                     data.get("iccid", ""),
+                    phone_number,
+                    phone_number,
                     data.get("imsi", ""),
                     data.get("operator", ""),
                     imei,
@@ -177,13 +196,15 @@ async def handle_device_event(event_type: str, data: dict):
         await ws_manager.broadcast(event_type, data)
 
 
-async def _forward_to_wechat(sender: str, content: str, msg_time: str):
-    """转发短信到企业微信 (保留原有能力)"""
+async def _forward_to_wechat(sender: str, content: str, msg_time: str, device_phone: str = "", device_name: str = "", imei: str = ""):
+    """转发短信到企业微信 (包含本机卡号)"""
     if "YOUR_KEY" in config.WECHAT_WEBHOOK_URL:
         return
 
+    receiver_info = device_phone or device_name or imei or "未知"
     markdown_text = (
         f"### 📩 收到新短信\n"
+        f"> **本机号码**: `{receiver_info}`\n"
         f"> **发件人**: `{sender}`\n"
         f"> **接收时间**: `{msg_time}`\n"
         f"> **短信内容**:\n"

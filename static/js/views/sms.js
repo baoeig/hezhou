@@ -30,9 +30,9 @@ Views.sms = {
                             <thead>
                                 <tr>
                                     <th>方向</th>
-                                    <th>号码</th>
+                                    <th>对方号码</th>
                                     <th>内容</th>
-                                    <th>设备</th>
+                                    <th>接收卡号(本机) / 设备</th>
                                     <th>时间</th>
                                     <th>操作</th>
                                 </tr>
@@ -68,7 +68,10 @@ Views.sms = {
                         <td><span class="tag ${m.direction === 'incoming' ? 'tag-blue' : 'tag-green'}">${m.direction === 'incoming' ? '📥 接收' : '📤 发送'}</span></td>
                         <td style="font-family:'JetBrains Mono',monospace;font-size:0.8rem">${m.phone}</td>
                         <td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${(m.content || '').replace(/"/g, '&quot;')}">${m.content || ''}</td>
-                        <td><span style="font-size:0.75rem;color:var(--text-muted)">${m.device_name || m.imei || '-'}</span></td>
+                        <td>
+                            <div style="font-size:0.8rem;font-weight:600;color:var(--color-primary)">${m.device_phone || '-'}</div>
+                            <div style="font-size:0.75rem;color:var(--text-muted)">${m.device_name || m.imei || '-'}</div>
+                        </td>
                         <td style="font-size:0.8rem;white-space:nowrap">${App.formatTime(m.sms_time || m.created_at)}</td>
                         <td>
                             <button class="btn btn-sm btn-icon" title="查看" onclick="Views.sms.showDetail(${m.id})">👁️</button>
@@ -132,8 +135,9 @@ Views.sms = {
             App.openModal('短信详情', `
                 <div style="font-size:0.85rem;line-height:1.8">
                     <p><strong>方向:</strong> <span class="tag ${m.direction === 'incoming' ? 'tag-blue' : 'tag-green'}">${m.direction === 'incoming' ? '接收' : '发送'}</span></p>
-                    <p><strong>号码:</strong> ${m.phone}</p>
-                    <p><strong>设备:</strong> ${m.device_name || m.imei || '-'}</p>
+                    <p><strong>对方号码:</strong> ${m.phone}</p>
+                    <p><strong>接收卡号(本机):</strong> <strong style="color:var(--color-primary)">${m.device_phone || '-'}</strong></p>
+                    <p><strong>接收设备:</strong> ${m.device_name || m.imei || '-'}</p>
                     <p><strong>时间:</strong> ${App.formatTime(m.sms_time || m.created_at)}</p>
                     <hr style="border-color:var(--border-color);margin:12px 0">
                     <p style="white-space:pre-wrap;color:var(--text-primary)">${m.content || ''}</p>

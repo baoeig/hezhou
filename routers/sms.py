@@ -60,7 +60,7 @@ async def list_sms(
     # 分页查询
     offset = (page - 1) * size
     cursor = await db.execute(
-        f"""SELECT s.*, d.imei, d.name as device_name
+        f"""SELECT s.*, d.imei, d.name as device_name, d.phone_number as device_phone
             FROM sms_messages s
             LEFT JOIN devices d ON s.device_id = d.id
             WHERE {where.replace('device_id', 's.device_id')}
@@ -117,7 +117,7 @@ async def sms_stats():
 async def get_sms(sms_id: int):
     db = await get_db()
     cursor = await db.execute(
-        """SELECT s.*, d.imei, d.name as device_name
+        """SELECT s.*, d.imei, d.name as device_name, d.phone_number as device_phone
            FROM sms_messages s
            LEFT JOIN devices d ON s.device_id = d.id
            WHERE s.id = ?""",

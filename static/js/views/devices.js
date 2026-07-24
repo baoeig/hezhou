@@ -42,6 +42,10 @@ Views.devices = {
                     </div>
                     <div class="device-meta">
                         <div class="device-meta-item">
+                            <span class="device-meta-label">本机号码</span>
+                            <span class="device-meta-value" style="font-weight:600;color:var(--color-primary)">${d.phone_number || '-'}</span>
+                        </div>
+                        <div class="device-meta-item">
                             <span class="device-meta-label">IMEI</span>
                             <span class="device-meta-value">${d.imei || '-'}</span>
                         </div>
@@ -93,13 +97,20 @@ Views.devices = {
         try {
             const d = await App.api(`/devices/${imei}`);
             const bodyHtml = `
-                <div class="form-group">
-                    <label class="form-label">设备名称</label>
-                    <input class="form-input" id="dev-name-input" value="${d.name || ''}" placeholder="为设备设置一个名称">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px">
+                    <div class="form-group" style="margin:0">
+                        <label class="form-label">设备名称</label>
+                        <input class="form-input" id="dev-name-input" value="${d.name || ''}" placeholder="为设备设置一个名称">
+                    </div>
+                    <div class="form-group" style="margin:0">
+                        <label class="form-label">本机手机号</label>
+                        <input class="form-input" id="dev-phone-input" value="${d.phone_number || ''}" placeholder="输入或修改本机手机号">
+                    </div>
                 </div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:0.85rem">
                     <div><span style="color:var(--text-muted)">IMEI:</span> ${d.imei}</div>
                     <div><span style="color:var(--text-muted)">状态:</span> <span class="tag tag-${d.status === 'online' ? 'green' : 'red'}">${d.status}</span></div>
+                    <div><span style="color:var(--text-muted)">本机号码:</span> <strong style="color:var(--color-primary)">${d.phone_number || '-'}</strong></div>
                     <div><span style="color:var(--text-muted)">ICCID:</span> ${d.iccid || '-'}</div>
                     <div><span style="color:var(--text-muted)">IMSI:</span> ${d.imsi || '-'}</div>
                     <div><span style="color:var(--text-muted)">运营商:</span> ${d.operator || '-'}</div>
@@ -123,12 +134,13 @@ Views.devices = {
 
     async saveName(imei) {
         const name = document.getElementById('dev-name-input')?.value || '';
+        const phone_number = document.getElementById('dev-phone-input')?.value || '';
         try {
             await App.api(`/devices/${imei}`, {
                 method: 'PUT',
-                body: JSON.stringify({ name }),
+                body: JSON.stringify({ name, phone_number }),
             });
-            App.showToast('info', '✅ 设备名称已更新', '');
+            App.showToast('info', '✅ 设备信息已更新', '');
             App.closeModal();
             this.refresh();
         } catch (err) {

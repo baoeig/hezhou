@@ -32,6 +32,7 @@ class DeviceConnection:
         self.ser: serial.Serial | None = None
         self.imei: str = ""
         self.iccid: str = ""
+        self.phone_number: str = ""
         self.csq: int = 0
         self.operator: str = ""
         self.firmware: str = ""
@@ -50,6 +51,7 @@ class DeviceConnection:
             "port": self.port,
             "imei": self.imei,
             "iccid": self.iccid,
+            "phone_number": self.phone_number,
             "csq": self.csq,
             "operator": self.operator,
             "firmware": self.firmware,
@@ -216,6 +218,7 @@ class SerialManager:
         if event == "device_identity":
             dev.imei = data.get("imei", dev.imei)
             dev.iccid = data.get("iccid", dev.iccid)
+            dev.phone_number = data.get("phone_number") or data.get("phone", dev.phone_number)
             dev.firmware = data.get("firmware", dev.firmware)
             logger.info(f"[{dev.port}] 设备身份: IMEI={dev.imei}")
 
@@ -228,6 +231,7 @@ class SerialManager:
 
         elif event == "sim_info":
             dev.iccid = data.get("iccid", dev.iccid)
+            dev.phone_number = data.get("phone_number") or data.get("phone", dev.phone_number)
             dev.operator = data.get("operator", dev.operator)
 
         elif event == "net_ready":

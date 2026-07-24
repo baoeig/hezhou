@@ -66,9 +66,10 @@ sms.setNewSmsCb(function(num, txt, metas)
         time_str = os.date("%Y-%m-%d %H:%M:%S")
     end
 
+    local own_num = (mobile and mobile.number and mobile.number()) or ""
     send_to_tty(string.format(
-        '{"event":"sms","sender":"%s","content":"%s","time":"%s"}',
-        json_escape(num), json_escape(txt), json_escape(time_str)
+        '{"event":"sms","sender":"%s","receiver":"%s","content":"%s","time":"%s"}',
+        json_escape(num), json_escape(own_num), json_escape(txt), json_escape(time_str)
     ))
 end)
 
@@ -107,18 +108,20 @@ local function handle_tty_input(input_data)
     elseif input_data == "IDENTITY" then
         local imei = mobile and mobile.imei() or "unknown"
         local iccid = mobile and mobile.iccid() or "unknown"
+        local own_num = (mobile and mobile.number and mobile.number()) or ""
         send_to_tty(string.format(
-            '{"event":"device_identity","imei":"%s","iccid":"%s","firmware":"v2.0"}',
-            json_escape(imei), json_escape(iccid)
+            '{"event":"device_identity","imei":"%s","iccid":"%s","phone_number":"%s","firmware":"v2.0"}',
+            json_escape(imei), json_escape(iccid), json_escape(own_num)
         ))
 
     elseif input_data == "SIM_INFO" then
         local iccid = mobile and mobile.iccid() or "unknown"
         local imsi = mobile and mobile.imsi() or "unknown"
         local oper = mobile and mobile.operName() or "unknown"
+        local own_num = (mobile and mobile.number and mobile.number()) or ""
         send_to_tty(string.format(
-            '{"event":"sim_info","iccid":"%s","imsi":"%s","operator":"%s"}',
-            json_escape(iccid), json_escape(imsi), json_escape(oper)
+            '{"event":"sim_info","iccid":"%s","imsi":"%s","operator":"%s","phone_number":"%s"}',
+            json_escape(iccid), json_escape(imsi), json_escape(oper), json_escape(own_num)
         ))
 
     elseif input_data:sub(1, 9) == "SMS_SEND:" then
