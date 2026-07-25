@@ -15,6 +15,8 @@ SERIAL_SCAN_INTERVAL = 3          # 串口扫描间隔 (秒)
 SERIAL_BAUDRATE = 115200
 SERIAL_TIMEOUT = 2                # 串口读取超时 (秒)
 SERIAL_PATTERNS = ["/dev/ttyUSB*", "/dev/ttyACM*"]
+# 原始串口帧可能包含短信正文，默认关闭。仅在受控环境临时开启。
+SERIAL_TRACE_RAW = os.environ.get("SERIAL_TRACE_RAW", "false").lower() == "true"
 
 # Web 服务
 HOST = "0.0.0.0"

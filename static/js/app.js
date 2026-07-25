@@ -26,6 +26,11 @@ const App = {
                 Views.system.refresh();
             }
         }, 5000);
+        // 首页与设备页需要持续更新心跳、信号和主机健康状态。
+        setInterval(() => {
+            if (this.currentView === 'dashboard') Views.dashboard.refresh();
+            if (this.currentView === 'devices') Views.devices.refresh();
+        }, 30000);
     },
 
     // ------------------------------------------------------------------
@@ -35,6 +40,9 @@ const App = {
         document.querySelectorAll('.nav-item[data-view]').forEach(el => {
             el.addEventListener('click', () => {
                 this.navigate(el.dataset.view);
+                if (window.innerWidth <= 768) {
+                    document.getElementById('sidebar')?.classList.remove('open');
+                }
             });
         });
         window.addEventListener('hashchange', () => {

@@ -17,12 +17,13 @@ from database import init_db, get_db, close_db
 from serial_manager import serial_manager
 from routers import devices, sms, calls, system, ws, notifications
 from routers.ws import ws_manager
+from phone_utils import normalize_phone_number
 import notifier
 
 # 日志配置
 logging.basicConfig(
     level=getattr(logging, config.LOG_LEVEL),
-    format="[%(asctime)s] [%(levelname)s] [%(name)s] %(message)s",
+    format="[%(asctime)s.%(msecs)03d] [%(levelname)s] [%(name)s] %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
 logger = logging.getLogger("app")
@@ -42,7 +43,7 @@ async def handle_device_event(event_type: str, data: dict):
         # 收到新短信
         imei = data.get("_imei", "")
         sender = data.get("sender", "")
-        receiver = data.get("receiver", "")
+        receiver = normalize_phone_number(data.get("receiver", ""))
         content = data.get("content", "")
         sms_time = data.get("time", datetime.now().isoformat())
 
@@ -91,7 +92,10 @@ async def handle_device_event(event_type: str, data: dict):
                 "time": sms_time,
             },
         )
-        logger.info(f"📨 新短信 [{imei}] (本机:{device_phone}) 来自 {sender}: {content[:50]}")
+        logger.info(
+            "收到新短信 imei=%s device_phone=%s sender=%s content_chars=%s content_bytes=%s seq=%s",
+            imei, device_phone, sender, len(content), len(content.encode("utf-8")), data.get("seq", ""),
+        )
 
         # 多渠道通知中心转发
         await notifier.send_event_notification(
@@ -153,7 +157,8 @@ async def handle_device_event(event_type: str, data: dict):
         # 新设备身份上报 → 注册/更新数据库
         imei = data.get("imei", "")
         iccid = data.get("iccid", "")
-        phone_number = data.get("phone_number") or data.get("phone", "")
+        phone_number = normalize_phone_number(data.get("phone_number") or data.get("phone", ""))
+        data["phone_number"] = phone_number
         firmware = data.get("firmware", "")
         port = data.get("_port", "")
 
@@ -177,7 +182,8 @@ async def handle_device_event(event_type: str, data: dict):
 
     elif event_type == "sim_info":
         imei = data.get("_imei", "")
-        phone_number = data.get("phone_number") or data.get("phone", "")
+        phone_number = normalize_phone_number(data.get("phone_number") or data.get("phone", ""))
+        data["phone_number"] = phone_number
         if imei:
             await db.execute(
                 """UPDATE devices SET
@@ -253,6 +259,34 @@ async def handle_device_event(event_type: str, data: dict):
 
     elif event_type == "sms_sent":
         await ws_manager.broadcast("sms_sent", data)
+
+    elif event_type == "sms_diag":
+        logger.info(
+            "短信阶段诊断 port=%s imei=%s phase=%s seq=%s sender=%s to=%s "
+            "content_bytes=%s module_uptime_ms=%s lua_mem_kb=%s",
+            data.get("_port", ""), data.get("_imei", ""), data.get("phase", ""),
+            data.get("seq", ""), data.get("sender", ""), data.get("to", ""),
+            data.get("content_bytes", ""), data.get("uptime_ms", ""), data.get("lua_mem_kb", ""),
+        )
+
+    elif event_type == "system_boot":
+        logger.warning(
+            "模组启动事件 port=%s imei=%s firmware=%s power_on_reason=%s "
+            "reset_reason=%s module_uptime_ms=%s lua_mem_kb=%s",
+            data.get("_port", ""), data.get("_imei", ""), data.get("firmware", ""),
+            data.get("power_on_reason", "unknown"), data.get("reset_reason", "unknown"),
+            data.get("uptime_ms", "unknown"), data.get("lua_mem_kb", "unknown"),
+        )
+        await ws_manager.broadcast("system_boot", data)
+
+    elif event_type in ("sms_error", "fatal_error"):
+        logger.error(
+            "模组错误 event=%s port=%s imei=%s phase=%s seq=%s reason=%s uptime_ms=%s",
+            event_type, data.get("_port", ""), data.get("_imei", ""), data.get("phase", ""),
+            data.get("seq", ""), data.get("reason") or data.get("message", ""),
+            data.get("uptime_ms", ""),
+        )
+        await ws_manager.broadcast(event_type, data)
 
     else:
         # 其他事件直接广播

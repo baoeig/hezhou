@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from database import get_db
+from phone_utils import normalize_phone_number
 from serial_manager import serial_manager
 
 router = APIRouter(prefix="/api/devices", tags=["devices"])
@@ -140,7 +141,7 @@ async def update_device(imei: str, body: DeviceUpdate):
     db = await get_db()
     await db.execute(
         "UPDATE devices SET name = ?, phone_number = ? WHERE imei = ?",
-        (body.name, body.phone_number, imei),
+        (body.name, normalize_phone_number(body.phone_number), imei),
     )
     await db.commit()
     return {"ok": True}
